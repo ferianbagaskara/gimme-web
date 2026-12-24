@@ -56,6 +56,19 @@ export function computeAiSyncDiff(current: GimmeDataFile, incomingRaw: string): 
   const newCatSet = new Set<string>();
   const knownExp = new Set(current.vocabularies.experiences);
   const knownCat = new Set(current.vocabularies.categories);
+  const originalIds = new Set(current.games.map((g) => g.id));
+
+  for (const item of parsed.games) {
+    if (item && (typeof item.id !== 'string' || !originalIds.has(item.id))) {
+      blocked.push({
+        gameId: typeof item.id === 'string' && item.id ? item.id : '(new)',
+        gameName: typeof item.name === 'string' && item.name ? item.name : '(unknown)',
+        field: 'entry',
+        originalValue: '(not in library)',
+        attemptedValue: '(invented)',
+      });
+    }
+  }
 
   for (const orig of current.games) {
     const next = incomingById.get(orig.id);

@@ -27,6 +27,8 @@ export type PlayPriority =
 
 export type CurrencyCode = 'IDR' | 'USD' | 'JPY' | 'EUR' | 'GBP';
 export type Language = 'en' | 'id';
+export type ThemeMode = 'light' | 'dark';
+export type SaveStatus = 'saved' | 'saving' | 'unsaved';
 export type NavTab = 'overview' | 'library' | 'insights';
 
 export interface GameEntry {
@@ -48,6 +50,8 @@ export interface GimmeVocabularies {
   experiences: string[];
   categories: string[];
 }
+
+export type VocabularyKey = keyof GimmeVocabularies;
 
 export interface GimmeDataFile {
   schemaVersion: 1;

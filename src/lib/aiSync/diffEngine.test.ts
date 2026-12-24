@@ -1,0 +1,366 @@
+import { describe, expect, it } from 'vitest';
+import type { GameEntry, GimmeDataFile } from '../../types/game';
+import { applyApprovedFills } from './applyMerge';
+import { computeAiSyncDiff, stripJsonFences } from './diffEngine';
+
+function createFixture(games: GameEntry[]): GimmeDataFile {
+  return {
+    schemaVersion: 1,
+    exportedAt: '2026-12-24T09:00:00Z',
+    settings: { currency: 'IDR' },
+    vocabularies: {
+      stores: ['N/A', 'Steam', 'EGS'],
+      experiences: ['Epic Adventure', 'Story-Driven', 'Relaxing & Cozy'],
+      categories: ['RPG', 'Story-Driven', 'Action', 'Horror'],
+    },
+    games,
+  };
+}
+
+function createPlayableBlankGame(overrides: Partial<GameEntry> = {}): GameEntry {
+  return {
+    id: 'gm_blank',
+    name: 'Alan Wake 2',
+    backlogStatus: 'Not Started',
+    myRating: 'N/A — Not Started',
+    boughtPrice: 569000,
+    playPriority: '',
+    gameplayExperience: '',
+    category: [],
+    gameStore: 'EGS',
+    addedAt: '2026-12-24',
+    updatedAt: '2026-12-24',
+    ...overrides,
+  };
+}
+
+function createPopulatedGame(overrides: Partial<GameEntry> = {}): GameEntry {
+  return {
+    id: 'gm_filled',
+    name: "Baldur's Gate 3",
+    backlogStatus: 'Playing',
+    myRating: 'S — Best',
+    boughtPrice: 699999,
+    playPriority: 'S — Must Play',
+    gameplayExperience: 'Epic Adventure',
+    category: ['RPG', 'Story-Driven'],
+    gameStore: 'Steam',
+    addedAt: '2026-11-10',
+    updatedAt: '2026-12-20',
+    ...overrides,
+  };
+}
+
+function createSoftwareGame(overrides: Partial<GameEntry> = {}): GameEntry {
+  return {
+    id: 'gm_soft',
+    name: 'Wallpaper Engine',
+    backlogStatus: 'N/A — Software',
+    myRating: 'N/A — Software',
+    boughtPrice: 45999,
+    playPriority: 'N/A — Software',
+    gameplayExperience: '',
+    category: [],
+    gameStore: 'Steam',
+    addedAt: '2026-09-01',
+    updatedAt: '2026-09-01',
+    ...overrides,
+  };
+}
+
+describe('stripJsonFences', () => {
+  it('strips ```json markdown fences and surrounding whitespace', () => {
+    const raw = '  ```json\n{\n  "games": []\n}\n```  ';
+    expect(stripJsonFences(raw)).toBe('{\n  "games": []\n}');
+  });
+
+  it('strips bare ``` markdown fences cleanly', () => {
+    const raw = '```\n{"games": []}\n```';
+    expect(stripJsonFences(raw)).toBe('{"games": []}');
+  });
+
+  it('returns plain trimmed JSON unchanged', () => {
+    const raw = '\n  {"games": []}  \n';
+    expect(stripJsonFences(raw)).toBe('{"games": []}');
+  });
+});
+
+describe('computeAiSyncDiff & applyApprovedFills', () => {
+  it('fills only blank AI fields on playable games without overwriting existing values', () => {
+    const blankGame = createPlayableBlankGame();
+    const partialGame = createPopulatedGame({
+      id: 'gm_partial',
+      name: 'Partial Game',
+      playPriority: 'A — Highly Interested',
+      gameplayExperience: '',
+      category: ['Action'],
+    });
+    const fullGame = createPopulatedGame();
+    const current = createFixture([blankGame, partialGame, fullGame]);
+
+    const incoming = JSON.stringify({
+      games: [
+        {
+          ...blankGame,
+          playPriority: 'A — Highly Interested',
+          gameplayExperience: 'Story-Driven',
+          category: ['Horror', 'Story-Driven'],
+        },
+        {
+          ...partialGame,
+          playPriority: 'D — Optional',
+          gameplayExperience: 'Story-Driven',
+          category: ['RPG'],
+        },
+        {
+          ...fullGame,
+          playPriority: 'C — Low Priority',
+          gameplayExperience: 'Relaxing & Cozy',
+          category: ['Horror'],
+        },
+      ],
+    });
+
+    const report = computeAiSyncDiff(current, incoming);
+
+    expect(report.blocked).toEqual([]);
+    expect(report.newExperiences).toEqual([]);
+    expect(report.newCategories).toEqual([]);
+    expect(report.fills).toEqual([
+      {
+        gameId: 'gm_blank',
+        gameName: 'Alan Wake 2',
+        playPriority: 'A — Highly Interested',
+        gameplayExperience: 'Story-Driven',
+        category: ['Horror', 'Story-Driven'],
+      },
+      {
+        gameId: 'gm_partial',
+        gameName: 'Partial Game',
+        gameplayExperience: 'Story-Driven',
+      },
+    ]);
+
+    const merged = applyApprovedFills(current, report, new Set(), new Set());
+    expect(merged.games[0]).toMatchObject({
+      playPriority: 'A — Highly Interested',
+      gameplayExperience: 'Story-Driven',
+      category: ['Horror', 'Story-Driven'],
+      boughtPrice: 569000,
+    });
+    expect(merged.games[1]).toMatchObject({
+      playPriority: 'A — Highly Interested',
+      gameplayExperience: 'Story-Driven',
+      category: ['Action'],
+    });
+    expect(merged.games[2]).toMatchObject({
+      playPriority: 'S — Must Play',
+      gameplayExperience: 'Epic Adventure',
+      category: ['RPG', 'Story-Driven'],
+    });
+  });
+
+  it('auto-rejects read-only mutations, deleted entries, and invented entries in blocked', () => {
+    const gameA = createPlayableBlankGame({ id: 'gm_a', name: 'Game A', boughtPrice: 250000 });
+    const gameB = createPopulatedGame({ id: 'gm_b', name: 'Game B' });
+    const current = createFixture([gameA, gameB]);
+
+    const incoming = JSON.stringify({
+      games: [
+        {
+          ...gameA,
+          name: 'Game A Remastered',
+          backlogStatus: 'Completed',
+          myRating: 'S — Best',
+          boughtPrice: 0,
+          gameStore: 'Steam',
+          playPriority: 'S — Must Play',
+        },
+        {
+          id: 'gm_invented',
+          name: 'Fake Game',
+          backlogStatus: 'Not Started',
+          myRating: 'N/A — Not Started',
+          boughtPrice: 100000,
+          playPriority: 'S — Must Play',
+          gameplayExperience: 'Epic Adventure',
+          category: ['RPG'],
+          gameStore: 'Steam',
+        },
+      ],
+    });
+
+    const report = computeAiSyncDiff(current, incoming);
+
+    expect(report.blocked).toEqual(
+      expect.arrayContaining([
+        {
+          gameId: 'gm_a',
+          gameName: 'Game A',
+          field: 'name',
+          originalValue: 'Game A',
+          attemptedValue: 'Game A Remastered',
+        },
+        {
+          gameId: 'gm_a',
+          gameName: 'Game A',
+          field: 'backlogStatus',
+          originalValue: 'Not Started',
+          attemptedValue: 'Completed',
+        },
+        {
+          gameId: 'gm_a',
+          gameName: 'Game A',
+          field: 'myRating',
+          originalValue: 'N/A — Not Started',
+          attemptedValue: 'S — Best',
+        },
+        {
+          gameId: 'gm_a',
+          gameName: 'Game A',
+          field: 'boughtPrice',
+          originalValue: '250000',
+          attemptedValue: '0',
+        },
+        {
+          gameId: 'gm_a',
+          gameName: 'Game A',
+          field: 'gameStore',
+          originalValue: 'EGS',
+          attemptedValue: 'Steam',
+        },
+        {
+          gameId: 'gm_b',
+          gameName: 'Game B',
+          field: 'entry',
+          originalValue: 'Game B',
+          attemptedValue: '(deleted)',
+        },
+        {
+          gameId: 'gm_invented',
+          gameName: 'Fake Game',
+          field: 'entry',
+          originalValue: '(not in library)',
+          attemptedValue: '(invented)',
+        },
+      ])
+    );
+
+    const merged = applyApprovedFills(current, report, new Set(), new Set());
+    expect(merged.games).toHaveLength(2);
+    expect(merged.games[0]).toMatchObject({
+      id: 'gm_a',
+      name: 'Game A',
+      backlogStatus: 'Not Started',
+      myRating: 'N/A — Not Started',
+      boughtPrice: 250000,
+      gameStore: 'EGS',
+      playPriority: 'S — Must Play',
+    });
+    expect(merged.games[1]).toEqual(gameB);
+  });
+
+  it('skips N/A — Software entries even when AI fields are blank', () => {
+    const software = createSoftwareGame();
+    const current = createFixture([software]);
+
+    const incoming = JSON.stringify({
+      games: [
+        {
+          ...software,
+          playPriority: 'A — Highly Interested',
+          gameplayExperience: 'Relaxing & Cozy',
+          category: ['Sim'],
+        },
+      ],
+    });
+
+    const report = computeAiSyncDiff(current, incoming);
+    expect(report.fills).toEqual([]);
+    expect(report.blocked).toEqual([]);
+    expect(report.newExperiences).toEqual([]);
+    expect(report.newCategories).toEqual([]);
+
+    const merged = applyApprovedFills(current, report, new Set(['Relaxing & Cozy']), new Set(['Sim']));
+    expect(merged.games[0]).toEqual(software);
+  });
+
+  it('parses markdown-fenced ```json responses cleanly in computeAiSyncDiff', () => {
+    const blankGame = createPlayableBlankGame();
+    const current = createFixture([blankGame]);
+
+    const fencedIncoming = [
+      '```json',
+      JSON.stringify(
+        {
+          games: [
+            {
+              ...blankGame,
+              playPriority: 'S — Must Play',
+              gameplayExperience: 'Story-Driven',
+              category: ['Horror'],
+            },
+          ],
+        },
+        null,
+        2
+      ),
+      '```',
+    ].join('\n');
+
+    const report = computeAiSyncDiff(current, fencedIncoming);
+    expect(report.blocked).toEqual([]);
+    expect(report.fills).toEqual([
+      {
+        gameId: 'gm_blank',
+        gameName: 'Alan Wake 2',
+        playPriority: 'S — Must Play',
+        gameplayExperience: 'Story-Driven',
+        category: ['Horror'],
+      },
+    ]);
+  });
+
+  it('surfaces new vocabulary tags and only applies approved ones', () => {
+    const blankGame = createPlayableBlankGame();
+    const current = createFixture([blankGame]);
+
+    const incoming = JSON.stringify({
+      games: [
+        {
+          ...blankGame,
+          playPriority: 'B — Worth Playing',
+          gameplayExperience: 'Psychological Thriller',
+          category: ['Horror', 'Survival'],
+        },
+      ],
+    });
+
+    const report = computeAiSyncDiff(current, incoming);
+    expect(report.newExperiences).toEqual(['Psychological Thriller']);
+    expect(report.newCategories).toEqual(['Survival']);
+
+    const mergedWithoutApproval = applyApprovedFills(current, report, new Set(), new Set());
+    expect(mergedWithoutApproval.games[0]).toMatchObject({
+      playPriority: 'B — Worth Playing',
+      gameplayExperience: '',
+      category: ['Horror'],
+    });
+    expect(mergedWithoutApproval.vocabularies.experiences).not.toContain('Psychological Thriller');
+    expect(mergedWithoutApproval.vocabularies.categories).not.toContain('Survival');
+
+    const mergedWithApproval = applyApprovedFills(
+      current,
+      report,
+      new Set(['Psychological Thriller']),
+      new Set(['Survival'])
+    );
+    expect(mergedWithApproval.games[0]).toMatchObject({
+      playPriority: 'B — Worth Playing',
+      gameplayExperience: 'Psychological Thriller',
+      category: ['Horror', 'Survival'],
+    });
+    expect(mergedWithApproval.vocabularies.experiences).toContain('Psychological Thriller');
+    expect(mergedWithApproval.vocabularies.categories).toContain('Survival');
+  });
+});
