@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "exportedAt": "2026-12-24T09:00:00Z",
+  "settings": {
+    "currency": "IDR"
+  },
+  "vocabularies": {
+    "stores": [
+      "N/A",
+      "Steam",
+      "EGS",
+      "PS Store",
+      "Nintendo Store",
+      "GOG",
+      "Xbox Store"
+    ],
+    "experiences": [
+      "Epic Adventure",
+      "Relaxing & Cozy",
+      "Building & Management",
+      "Story-Driven",
+      "Challenging",
+      "Competitive & Social"
+    ],
+    "categories": [
+      "RPG",
+      "Story-Driven",
+      "Co-op",
+      "Action",
+      "FPS",
+      "Strategy",
+      "Metroidvania",
+      "Roguelike",
+      "Puzzle",
+      "Sim"
+    ]
+  },
+  "games": [
+    {
+      "id": "gm_001",
+      "name": "Baldur's Gate 3",
+      "backlogStatus": "Playing",
+      "myRating": "S \u2014 Best",
+      "boughtPrice": 699999.0,
+      "playPriority": "S \u2014 Must Play",
+      "gameplayExperience": "Epic Adventure",
+      "category": [
+        "RPG",
+        "Story-Driven"
+      ],
+      "gameStore": "Steam",
+      "addedAt": "2026-11-10",
+      "updatedAt": "2026-12-20"
+    },
+    {
+      "id": "gm_002",
+      "name": "Stardew Valley",
+      "backlogStatus": "Playing",
+      "myRating": "A \u2014 Great",
+      "boughtPrice": 115999.0,
+      "playPriority": "A \u2014 Highly Interested",
+      "gameplayExperience": "Relaxing & Cozy",
+      "category": [
+        "Co-op",
+        "Sim"
+      ],
+      "gameStore": "Nintendo Store",
+      "addedAt": "2026-10-04",
+      "updatedAt": "2026-12-18"
+    },
+    {
+      "id": "gm_003",
+      "name": "Alan Wake 2",
+      "backlogStatus": "Not Started",
+      "myRating": "N/A \u2014 Not Started",
+      "boughtPrice": 569000.0,
+      "playPriority": "",
+      "gameplayExperience": "",
+      "category": [],
+      "gameStore": "EGS",
+      "addedAt": "2026-12-24",
+      "updatedAt": "2026-12-24"
+    },
+    {
+      "id": "gm_004",
+      "name": "Wallpaper Engine",
+      "backlogStatus": "N/A \u2014 Software",
+      "myRating": "N/A \u2014 Software",
+      "boughtPrice": 45999.0,
+      "playPriority": "N/A \u2014 Software",
+      "gameplayExperience": "",
+      "category": [],
+      "gameStore": "Steam",
+      "addedAt": "2026-09-01",
+      "updatedAt": "2026-09-01"
+    }
+  ]
+}
