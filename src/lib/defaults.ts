@@ -1,4 +1,46 @@
-import type { CurrencyCode, GameEntry, GimerraDataFile } from '../types/game';
+import type { CurrencyCode, GameEntry, GimerraDataFile, GimerraVocabularies } from '../types/game';
+
+export const DEFAULT_VOCABULARIES: GimerraVocabularies = {
+  stores: ['N/A', 'Steam', 'EGS', 'PS Store', 'Nintendo Store', 'GOG', 'Xbox Store'],
+  experiences: [
+    'Epic Adventure',
+    'Narrative & Cinematic',
+    'Action & Power Fantasy',
+    'Horror & Suspense',
+    'Challenging & Skill-Based',
+    'Sandbox & Open-Ended',
+    'Relaxing & Cozy',
+    'Building & Management',
+    'Tactical & Strategic',
+    'Arcade & Quick Sessions',
+    'Competitive & Social',
+  ],
+  categories: [
+    'Action',
+    'Hack & Slash',
+    'Fighting',
+    'Stealth',
+    'FPS',
+    'Third-Person Shooter',
+    'RPG',
+    'JRPG',
+    'Adventure',
+    'Open World',
+    'Narrative',
+    'Platformer',
+    'Metroidvania',
+    'Roguelike',
+    'Horror',
+    'Survival',
+    'Puzzle',
+    'Point & Click',
+    'Strategy',
+    'Sim',
+    'Sandbox',
+    'Racing',
+    'Co-op',
+  ],
+};
 
 export const CURRENCY_META: Record<CurrencyCode, { symbol: string; locale: string; label: string }> = {
   IDR: { symbol: 'Rp', locale: 'id-ID', label: 'IDR (Rp)' },
@@ -44,27 +86,9 @@ export function createEmptyDataFile(): GimerraDataFile {
     exportedAt: new Date().toISOString(),
     settings: { currency: 'IDR' },
     vocabularies: {
-      stores: ['N/A', 'Steam', 'EGS', 'PS Store', 'Nintendo Store', 'GOG', 'Xbox Store'],
-      experiences: [
-        'Epic Adventure',
-        'Relaxing & Cozy',
-        'Building & Management',
-        'Story-Driven',
-        'Challenging',
-        'Competitive & Social',
-      ],
-      categories: [
-        'RPG',
-        'Story-Driven',
-        'Co-op',
-        'Action',
-        'FPS',
-        'Strategy',
-        'Metroidvania',
-        'Roguelike',
-        'Puzzle',
-        'Sim',
-      ],
+      stores: [...DEFAULT_VOCABULARIES.stores],
+      experiences: [...DEFAULT_VOCABULARIES.experiences],
+      categories: [...DEFAULT_VOCABULARIES.categories],
     },
     games: [],
   };

@@ -16,23 +16,41 @@
     ],
     "experiences": [
       "Epic Adventure",
+      "Narrative & Cinematic",
+      "Action & Power Fantasy",
+      "Horror & Suspense",
+      "Challenging & Skill-Based",
+      "Sandbox & Open-Ended",
       "Relaxing & Cozy",
       "Building & Management",
-      "Story-Driven",
-      "Challenging",
+      "Tactical & Strategic",
+      "Arcade & Quick Sessions",
       "Competitive & Social"
     ],
     "categories": [
-      "RPG",
-      "Story-Driven",
-      "Co-op",
       "Action",
+      "Hack & Slash",
+      "Fighting",
+      "Stealth",
       "FPS",
-      "Strategy",
+      "Third-Person Shooter",
+      "RPG",
+      "JRPG",
+      "Adventure",
+      "Open World",
+      "Narrative",
+      "Platformer",
       "Metroidvania",
       "Roguelike",
+      "Horror",
+      "Survival",
       "Puzzle",
-      "Sim"
+      "Point & Click",
+      "Strategy",
+      "Sim",
+      "Sandbox",
+      "Racing",
+      "Co-op"
     ]
   },
   "games": [
@@ -46,7 +64,7 @@
       "gameplayExperience": "Epic Adventure",
       "category": [
         "RPG",
-        "Story-Driven"
+        "Narrative"
       ],
       "gameStore": "Steam",
       "addedAt": "2026-11-10",

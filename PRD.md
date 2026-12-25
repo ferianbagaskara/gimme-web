@@ -18,8 +18,8 @@ Its signature workflow is the **Bring-Your-Own-LLM (BYO-LLM) Sync Loop**: users 
 4. **`boughtPrice`** (`number`, 2 decimals, default `0`): Numeric purchase price.
 5. **`playPriority`** (`enum | ""`, default `""`):
    `S — Must Play` | `A — Highly Interested` | `B — Worth Playing` | `C — Low Priority` | `D — Optional` | `N/A — Software` | `""` (blank / unassigned)
-6. **`gameplayExperience`** (`string`, single value, default `""`): Editable vocabulary (e.g., `Epic Adventure`, `Relaxing & Cozy`, `Building & Management`, `Story-Driven`, `Challenging`, `Competitive & Social`).
-7. **`category`** (`string[]`, multi-tag, default `[]`): Editable vocabulary (e.g., `RPG`, `Story-Driven`, `Co-op`, `Action`, `FPS`, `Strategy`, `Metroidvania`, `Roguelike`, `Puzzle`, `Sim`).
+6. **`gameplayExperience`** (`string`, single value, default `""`): Editable vocabulary (11 defaults: `Epic Adventure`, `Narrative & Cinematic`, `Action & Power Fantasy`, `Horror & Suspense`, `Challenging & Skill-Based`, `Sandbox & Open-Ended`, `Relaxing & Cozy`, `Building & Management`, `Tactical & Strategic`, `Arcade & Quick Sessions`, `Competitive & Social`).
+7. **`category`** (`string[]`, multi-tag, default `[]`): Editable vocabulary (23 defaults: `Action`, `Hack & Slash`, `Fighting`, `Stealth`, `FPS`, `Third-Person Shooter`, `RPG`, `JRPG`, `Adventure`, `Open World`, `Narrative`, `Platformer`, `Metroidvania`, `Roguelike`, `Horror`, `Survival`, `Puzzle`, `Point & Click`, `Strategy`, `Sim`, `Sandbox`, `Racing`, `Co-op`).
 8. **`gameStore`** (`string`, single value, default `"N/A"`): Editable vocabulary (e.g., `N/A`, `Steam`, `EGS`, `PS Store`, `Nintendo Store`, `GOG`, `Xbox Store`).
 
 ### Smart Field Invariants

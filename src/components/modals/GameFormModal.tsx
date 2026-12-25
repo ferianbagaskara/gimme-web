@@ -1,6 +1,22 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type FormEvent,
+} from 'react';
 import { ChevronDown, ChevronUp, Info, Trash2, X } from 'lucide-react';
 import type { GamePatch, NewGameInput } from '../../hooks/useGimerraStore';
+import {
+  computeCaretPosition,
+  formatNumberForPriceInput,
+  formatPriceInput,
+  getCurrencySeparators,
+  parsePriceInput,
+} from '../../lib/currencyInput';
 import { CURRENCY_META } from '../../lib/defaults';
 import {
   getBacklogStatusLabel,
@@ -75,14 +91,6 @@ function mergeWithCurrent(base: string[], extras: string[]): string[] {
   return result;
 }
 
-function parseBoughtPrice(raw: string): number {
-  const normalized = raw.trim().replace(',', '.');
-  if (!normalized) return 0;
-  const num = Number(normalized);
-  if (!Number.isFinite(num) || num < 0) return 0;
-  return Math.round(num * 100) / 100;
-}
-
 export function GameFormModal({
   open,
   mode,
@@ -97,6 +105,8 @@ export function GameFormModal({
 }: GameFormModalProps) {
   const t = getStrings(lang);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const priceInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingCaretRef = useRef<number | null>(null);
 
   const [name, setName] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
@@ -119,7 +129,7 @@ export function GameFormModal({
       setMyRating(
         initialGame.backlogStatus === 'N/A — Software' ? 'N/A — Software' : initialGame.myRating
       );
-      setBoughtPriceText(String(initialGame.boughtPrice));
+      setBoughtPriceText(formatNumberForPriceInput(initialGame.boughtPrice, currency));
       setGameStore(initialGame.gameStore || 'N/A');
       setPlayPriority(
         initialGame.backlogStatus === 'N/A — Software'
@@ -150,7 +160,21 @@ export function GameFormModal({
 
     setNameError(null);
     setConfirmingDelete(false);
-  }, [open, mode, initialGame]);
+    pendingCaretRef.current = null;
+  }, [open, mode, initialGame, currency]);
+
+  useLayoutEffect(() => {
+    if (pendingCaretRef.current === null) return;
+    const input = priceInputRef.current;
+    const caret = pendingCaretRef.current;
+    pendingCaretRef.current = null;
+    if (!input || document.activeElement !== input) return;
+    try {
+      input.setSelectionRange(caret, caret);
+    } catch {
+      // Ignore selection errors on unsupported browsers/states.
+    }
+  }, [boughtPriceText]);
 
   useEffect(() => {
     if (!open) return;
@@ -193,6 +217,38 @@ export function GameFormModal({
 
   const isSoftware = backlogStatus === 'N/A — Software';
   const currencySymbol = CURRENCY_META[currency].symbol;
+  const priceDecimal = getCurrencySeparators(currency).decimal;
+
+  const handlePriceChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const raw = event.target.value;
+    const rawCaret = event.target.selectionStart ?? raw.length;
+    const formatted = formatPriceInput(raw, currency);
+    pendingCaretRef.current = computeCaretPosition(raw, rawCaret, formatted, currency);
+    setBoughtPriceText(formatted);
+  };
+
+  const handlePricePaste = (event: ClipboardEvent<HTMLInputElement>) => {
+    event.preventDefault();
+    const pasted = event.clipboardData.getData('text');
+    const input = event.currentTarget;
+    const start = input.selectionStart ?? boughtPriceText.length;
+    const end = input.selectionEnd ?? boughtPriceText.length;
+    const merged = boughtPriceText.slice(0, start) + pasted + boughtPriceText.slice(end);
+    const rawCaret = start + pasted.length;
+    const opts = { allowAlternateDecimal: true };
+    const formatted = formatPriceInput(merged, currency, opts);
+    pendingCaretRef.current = computeCaretPosition(merged, rawCaret, formatted, currency, opts);
+    setBoughtPriceText(formatted);
+  };
+
+  const handlePriceBlur = () => {
+    if (!boughtPriceText.trim()) {
+      setBoughtPriceText('');
+      return;
+    }
+    const parsed = parsePriceInput(boughtPriceText, currency);
+    setBoughtPriceText(formatNumberForPriceInput(parsed, currency));
+  };
 
   const handleStatusChange = (nextStatus: BacklogStatus) => {
     setBacklogStatus(nextStatus);
@@ -234,7 +290,7 @@ export function GameFormModal({
           name: trimmedName,
           backlogStatus: 'N/A — Software',
           myRating: 'N/A — Software',
-          boughtPrice: parseBoughtPrice(boughtPriceText),
+          boughtPrice: parsePriceInput(boughtPriceText, currency),
           gameStore: gameStore || 'N/A',
           playPriority: 'N/A — Software',
           gameplayExperience: '',
@@ -244,7 +300,7 @@ export function GameFormModal({
           name: trimmedName,
           backlogStatus,
           myRating: myRating === 'N/A — Software' ? 'N/A — Not Started' : myRating,
-          boughtPrice: parseBoughtPrice(boughtPriceText),
+          boughtPrice: parsePriceInput(boughtPriceText, currency),
           gameStore: gameStore || 'N/A',
           playPriority: playPriority === 'N/A — Software' ? '' : playPriority,
           gameplayExperience,
@@ -386,19 +442,29 @@ export function GameFormModal({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="game-form-price" className={labelClassName}>
-                  {t.boughtPrice} ({currencySymbol})
+                  {t.boughtPrice}
                 </label>
-                <input
-                  id="game-form-price"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  inputMode="decimal"
-                  value={boughtPriceText}
-                  onChange={(event) => setBoughtPriceText(event.target.value)}
-                  placeholder="0.00"
-                  className={`${inputClassName} tabular-nums-clean`}
-                />
+                <div className="flex h-10 w-full items-center rounded-xl border border-hairline bg-elevated px-3 focus-within:border-coral">
+                  <span
+                    aria-hidden="true"
+                    className="mr-1.5 shrink-0 select-none text-sm font-medium text-muted"
+                  >
+                    {currencySymbol}
+                  </span>
+                  <input
+                    ref={priceInputRef}
+                    id="game-form-price"
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={boughtPriceText}
+                    onChange={handlePriceChange}
+                    onPaste={handlePricePaste}
+                    onBlur={handlePriceBlur}
+                    placeholder={`0${priceDecimal}00`}
+                    className="h-full w-full min-w-0 bg-transparent text-sm text-ink placeholder:text-muted focus:outline-none tabular-nums-clean"
+                  />
+                </div>
               </div>
 
               <div>
