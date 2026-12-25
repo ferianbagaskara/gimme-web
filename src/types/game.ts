@@ -28,8 +28,46 @@ export type PlayPriority =
 export type CurrencyCode = 'IDR' | 'USD' | 'JPY' | 'EUR' | 'GBP';
 export type Language = 'en' | 'id';
 export type ThemeMode = 'light' | 'dark';
-export type SaveStatus = 'saved' | 'saving' | 'unsaved';
+export type SaveStatus = 'saved' | 'local-draft' | 'saving' | 'unsaved' | 'conflict';
 export type NavTab = 'overview' | 'library' | 'insights';
+
+export interface DiskSnapshot {
+  lastModified: number;
+  size: number;
+  contentHash: string;
+}
+
+export interface DraftMeta {
+  fileName: string;
+  updatedAt: string;
+  hasDiskTarget: boolean;
+  hasUnsavedDiskChanges: boolean;
+  lastDiskModified: number | null;
+  lastDiskSize: number | null;
+  lastDiskContentHash: string | null;
+}
+
+export type PreservedDocumentReason =
+  | 'corrupted_json'
+  | 'unsupported_version'
+  | 'invalid_schema';
+
+export interface PreservedDocument {
+  rawText: string;
+  fileName: string;
+  reason: PreservedDocumentReason;
+  message: string;
+  capturedAt: string;
+}
+
+export interface ExternalConflictState {
+  fileName: string;
+  detectedAt: string;
+  externalModified: number;
+  externalSize: number;
+  externalRawText: string;
+  message: string;
+}
 
 export interface GameEntry {
   id: string;

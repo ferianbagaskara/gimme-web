@@ -1,23 +1,37 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { normalizeSoftwareEntry } from '../lib/defaults';
+import { installAssetRecoveryListeners } from '../lib/startup/assetRecovery';
 import {
-  clearDraftFromLocalStorage,
+  clearPreservedRecovery,
+  clearWorkingCopy,
   createExampleDataFile,
   createNewJsonFile,
   downloadBackupJson,
+  downloadRawRecoveryFile,
   isFileSystemAccessSupported,
-  loadDraftFromLocalStorage,
+  loadWorkingCopy,
   openJsonFile,
-  saveDraftToLocalStorage,
-  STORAGE_KEYS,
-  writeToFileHandle,
+  readFromFileHandle,
+  saveWorkingCopy,
   type FsaFileHandle,
+  type LoadWorkingCopyResult,
 } from '../lib/storage/fileStorage';
+import {
+  readValidatedPreferences,
+  safeSetLocalItem,
+  STORAGE_KEYS,
+  type ValidatedPreferences,
+} from '../lib/storage/safeStorage';
+import { DiskSaveCoordinator } from '../lib/storage/saveCoordinator';
 import type {
   CurrencyCode,
+  DiskSnapshot,
+  DraftMeta,
+  ExternalConflictState,
   GameEntry,
   GimmeDataFile,
   Language,
+  PreservedDocument,
   SaveStatus,
   ThemeMode,
   VocabularyKey,
@@ -25,30 +39,6 @@ import type {
 
 export type NewGameInput = Omit<GameEntry, 'id' | 'addedAt' | 'updatedAt'>;
 export type GamePatch = Partial<Omit<GameEntry, 'id' | 'addedAt'>>;
-
-function readInitialTheme(): ThemeMode {
-  try {
-    return localStorage.getItem(STORAGE_KEYS.THEME) === 'dark' ? 'dark' : 'light';
-  } catch {
-    return 'light';
-  }
-}
-
-function readInitialHidePrices(): boolean {
-  try {
-    return localStorage.getItem(STORAGE_KEYS.HIDE_PRICES) === 'true';
-  } catch {
-    return false;
-  }
-}
-
-function readInitialLanguage(): Language {
-  try {
-    return localStorage.getItem(STORAGE_KEYS.LANGUAGE) === 'id' ? 'id' : 'en';
-  } catch {
-    return 'en';
-  }
-}
 
 function todayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
@@ -61,31 +51,94 @@ function generateGameId(): string {
   return `gm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export function useGimmeStore() {
-  const initialDraftRef = useRef<{ data: GimmeDataFile; fileName: string } | null | undefined>(
-    undefined
-  );
-  if (initialDraftRef.current === undefined) {
-    initialDraftRef.current = loadDraftFromLocalStorage();
+function buildMeta(
+  fileName: string,
+  options: {
+    hasDiskTarget: boolean;
+    hasUnsavedDiskChanges: boolean;
+    snapshot: DiskSnapshot | null;
   }
+): DraftMeta {
+  return {
+    fileName,
+    updatedAt: new Date().toISOString(),
+    hasDiskTarget: options.hasDiskTarget,
+    hasUnsavedDiskChanges: options.hasUnsavedDiskChanges,
+    lastDiskModified: options.snapshot?.lastModified ?? null,
+    lastDiskSize: options.snapshot?.size ?? null,
+    lastDiskContentHash: options.snapshot?.contentHash ?? null,
+  };
+}
 
-  const [data, setData] = useState<GimmeDataFile | null>(
-    () => initialDraftRef.current?.data ?? null
-  );
+interface InitialHydrationState {
+  prefs: ValidatedPreferences;
+  draft: LoadWorkingCopyResult;
+}
+
+export function useGimmeStore() {
+  const hydrationRef = useRef<InitialHydrationState | null>(null);
+  if (hydrationRef.current === null) {
+    hydrationRef.current = {
+      prefs: readValidatedPreferences(),
+      draft: loadWorkingCopy(),
+    };
+  }
+  const initial = hydrationRef.current;
+  const loadedDraft = initial.draft.kind === 'loaded' ? initial.draft : null;
+
+  const [data, setData] = useState<GimmeDataFile | null>(() => loadedDraft?.data ?? null);
   const [fileName, setFileName] = useState<string>(
-    () => initialDraftRef.current?.fileName ?? 'gimme-data.json'
+    () => loadedDraft?.fileName ?? 'gimme-data.json'
   );
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>(() => {
+    if (!loadedDraft) return 'saved';
+    // FileSystemFileHandle cannot be serialized in localStorage across reloads.
+    if (loadedDraft.meta.hasUnsavedDiskChanges) return 'unsaved';
+    return 'local-draft';
+  });
   const [hasFileHandle, setHasFileHandle] = useState<boolean>(false);
-  const [storageError, setStorageError] = useState<string | null>(null);
-  const [hidePrices, setHidePrices] = useState<boolean>(readInitialHidePrices);
-  const [theme, setThemeState] = useState<ThemeMode>(readInitialTheme);
-  const [language, setLanguageState] = useState<Language>(readInitialLanguage);
+  const [storageBlocked, setStorageBlocked] = useState<boolean>(
+    () => initial.prefs.storageBlocked || initial.draft.kind === 'storage-blocked'
+  );
+  const [storageError, setStorageError] = useState<string | null>(() => {
+    if (initial.draft.kind === 'storage-blocked') return initial.draft.error;
+    if (initial.draft.kind === 'loaded') return initial.draft.storageError;
+    if (initial.draft.kind === 'corrupted') return initial.draft.storageError;
+    return initial.prefs.storageError;
+  });
+  const [recoveryDocument, setRecoveryDocument] = useState<PreservedDocument | null>(() => {
+    if (initial.draft.kind === 'corrupted') return initial.draft.preserved;
+    if (initial.draft.kind === 'loaded') return initial.draft.preservedBackup;
+    if (initial.draft.kind === 'empty') return initial.draft.preservedBackup;
+    return null;
+  });
+  const [migrationNotice, setMigrationNotice] = useState<string | null>(() => {
+    if (initial.draft.kind === 'loaded' && initial.draft.migratedFrom) {
+      return `Migrated from ${initial.draft.migratedFrom} to schemaVersion 1.`;
+    }
+    return null;
+  });
+  const [interruptedSaveRecovered, setInterruptedSaveRecovered] = useState<boolean>(
+    () => Boolean(loadedDraft?.meta.hasUnsavedDiskChanges)
+  );
+  const [conflictState, setConflictState] = useState<ExternalConflictState | null>(null);
+  const [permissionLost, setPermissionLost] = useState<boolean>(false);
+  const [assetFailureNotice, setAssetFailureNotice] = useState<string | null>(null);
+  const [draftPersisted, setDraftPersisted] = useState<boolean>(() => Boolean(loadedDraft));
+  const [hasUnexportedLocalEdits, setHasUnexportedLocalEdits] = useState<boolean>(
+    () => Boolean(loadedDraft?.meta.hasUnsavedDiskChanges)
+  );
+  const [hidePrices, setHidePrices] = useState<boolean>(() => initial.prefs.hidePrices);
+  const [theme, setThemeState] = useState<ThemeMode>(() => initial.prefs.theme);
+  const [language, setLanguageState] = useState<Language>(() => initial.prefs.language);
 
   const fileHandleRef = useRef<FsaFileHandle | null>(null);
-  const saveTimerRef = useRef<number | null>(null);
   const dataRef = useRef<GimmeDataFile | null>(data);
   const fileNameRef = useRef<string>(fileName);
+  const saveStatusRef = useRef<SaveStatus>(saveStatus);
+  const draftPersistedRef = useRef<boolean>(draftPersisted);
+  const hasFileHandleRef = useRef<boolean>(hasFileHandle);
+  const coordinatorRef = useRef<DiskSaveCoordinator | null>(null);
 
   useEffect(() => {
     dataRef.current = data;
@@ -96,43 +149,124 @@ export function useGimmeStore() {
   }, [fileName]);
 
   useEffect(() => {
+    saveStatusRef.current = saveStatus;
+  }, [saveStatus]);
+
+  useEffect(() => {
+    draftPersistedRef.current = draftPersisted;
+  }, [draftPersisted]);
+
+  useEffect(() => {
+    hasFileHandleRef.current = hasFileHandle;
+  }, [hasFileHandle]);
+
+  if (coordinatorRef.current === null) {
+    coordinatorRef.current = new DiskSaveCoordinator({
+      onSaving: () => {
+        setSaveStatus('saving');
+      },
+      onSaved: (snapshot, savedData) => {
+        setSaveStatus('saved');
+        setStorageError(null);
+        setPermissionLost(false);
+        setConflictState(null);
+        setInterruptedSaveRecovered(false);
+        setHasUnexportedLocalEdits(false);
+        const persistRes = saveWorkingCopy(
+          savedData,
+          buildMeta(fileNameRef.current, {
+            hasDiskTarget: true,
+            hasUnsavedDiskChanges: false,
+            snapshot,
+          })
+        );
+        setDraftPersisted(persistRes.ok);
+        if (!persistRes.ok) {
+          setStorageError(persistRes.error);
+        }
+      },
+      onConflict: (conflict) => {
+        setSaveStatus('conflict');
+        setConflictState(conflict);
+        setStorageError(conflict.message);
+      },
+      onPermissionLost: (_state, message) => {
+        setSaveStatus('unsaved');
+        setPermissionLost(true);
+        setStorageError(message);
+      },
+      onError: (message) => {
+        setSaveStatus('unsaved');
+        setStorageError(message);
+      },
+    });
+  }
+
+  useEffect(() => {
+    const coordinator = coordinatorRef.current;
+    return () => {
+      coordinator?.dispose();
+    };
+  }, []);
+
+  useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
-    try {
-      localStorage.setItem(STORAGE_KEYS.THEME, theme);
-    } catch {
-      // Ignore storage errors.
+    const res = safeSetLocalItem(STORAGE_KEYS.THEME, theme);
+    if (!res.ok) {
+      setStorageBlocked(true);
     }
   }, [theme]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.HIDE_PRICES, String(hidePrices));
-    } catch {
-      // Ignore storage errors.
+    const res = safeSetLocalItem(STORAGE_KEYS.HIDE_PRICES, String(hidePrices));
+    if (!res.ok) {
+      setStorageBlocked(true);
     }
   }, [hidePrices]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.LANGUAGE, language);
-    } catch {
-      // Ignore storage errors.
+    const res = safeSetLocalItem(STORAGE_KEYS.LANGUAGE, language);
+    if (!res.ok) {
+      setStorageBlocked(true);
     }
   }, [language]);
 
-  useEffect(() => {
-    return () => {
-      if (saveTimerRef.current !== null) {
-        window.clearTimeout(saveTimerRef.current);
-      }
-    };
+  const canSafeReload = useCallback((): boolean => {
+    if (!dataRef.current) return true;
+    const status = saveStatusRef.current;
+    if (status === 'saved') return true;
+    if (status === 'saving') return false;
+    // Allow automatic reload only when the working copy is durably persisted in localStorage.
+    return draftPersistedRef.current;
   }, []);
 
-  const clearPendingSaveTimer = useCallback(() => {
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
+  useEffect(() => {
+    window.__GIMME_BOOT__?.setCanSafeReload(canSafeReload);
+    const cleanup = installAssetRecoveryListeners({
+      canSafeReload,
+      onFallbackRequired: (_reason, detail) => {
+        setAssetFailureNotice(detail);
+      },
+    });
+    return cleanup;
+  }, [canSafeReload]);
+
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!dataRef.current) return;
+      const status = saveStatusRef.current;
+      const atRisk =
+        status === 'saving' ||
+        status === 'unsaved' ||
+        status === 'conflict' ||
+        !draftPersistedRef.current;
+      if (atRisk) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, []);
 
   const persistData = useCallback(
@@ -142,37 +276,39 @@ export function useGimmeStore() {
         exportedAt: new Date().toISOString(),
       };
 
+      const handle = fileHandleRef.current;
+      const coordinator = coordinatorRef.current!;
+
       dataRef.current = stamped;
       fileNameRef.current = nextFileName;
       setData(stamped);
       setFileName(nextFileName);
-      saveDraftToLocalStorage(stamped, nextFileName);
+      setHasUnexportedLocalEdits(true);
 
-      clearPendingSaveTimer();
-      const handle = fileHandleRef.current;
+      const draftRes = saveWorkingCopy(
+        stamped,
+        buildMeta(nextFileName, {
+          hasDiskTarget: handle !== null,
+          hasUnsavedDiskChanges: handle !== null,
+          snapshot: coordinator.getSnapshot(),
+        })
+      );
+      setDraftPersisted(draftRes.ok);
+      draftPersistedRef.current = draftRes.ok;
+
+      if (!draftRes.ok) {
+        setStorageBlocked(true);
+        setStorageError(draftRes.error);
+      }
 
       if (!handle) {
-        setSaveStatus('saved');
+        setSaveStatus(draftRes.ok ? 'local-draft' : 'unsaved');
         return;
       }
 
-      setSaveStatus('saving');
-      saveTimerRef.current = window.setTimeout(() => {
-        saveTimerRef.current = null;
-        void writeToFileHandle(handle, stamped)
-          .then(() => {
-            setSaveStatus('saved');
-            setStorageError(null);
-          })
-          .catch((err: unknown) => {
-            setSaveStatus('unsaved');
-            setStorageError(
-              err instanceof Error ? err.message : 'Failed to save changes to disk.'
-            );
-          });
-      }, 250);
+      coordinator.scheduleSave(stamped);
     },
-    [clearPendingSaveTimer]
+    []
   );
 
   const updateCurrentData = useCallback(
@@ -191,74 +327,244 @@ export function useGimmeStore() {
     try {
       const result = await openJsonFile();
       if (!result) return false;
-      clearPendingSaveTimer();
+      const coordinator = coordinatorRef.current!;
+      coordinator.resetSession(result.handle, result.snapshot);
       fileHandleRef.current = result.handle;
       setHasFileHandle(result.handle !== null);
+      hasFileHandleRef.current = result.handle !== null;
       dataRef.current = result.data;
       fileNameRef.current = result.fileName;
       setData(result.data);
       setFileName(result.fileName);
-      saveDraftToLocalStorage(result.data, result.fileName);
-      setSaveStatus('saved');
+      setConflictState(null);
+      setPermissionLost(false);
+      setInterruptedSaveRecovered(false);
+      setHasUnexportedLocalEdits(false);
+      setMigrationNotice(
+        result.migratedFrom
+          ? `Migrated ${result.fileName} from ${result.migratedFrom} to schemaVersion 1.`
+          : null
+      );
+
+      const persistRes = saveWorkingCopy(
+        result.data,
+        buildMeta(result.fileName, {
+          hasDiskTarget: result.handle !== null,
+          hasUnsavedDiskChanges: false,
+          snapshot: result.snapshot,
+        })
+      );
+      setDraftPersisted(persistRes.ok);
+      draftPersistedRef.current = persistRes.ok;
+      if (!persistRes.ok) {
+        setStorageBlocked(true);
+        setStorageError(persistRes.error);
+      }
+
+      setSaveStatus(result.handle ? 'saved' : persistRes.ok ? 'local-draft' : 'unsaved');
       return true;
     } catch (err) {
       setStorageError(err instanceof Error ? err.message : 'Failed to open JSON file.');
       return false;
     }
-  }, [clearPendingSaveTimer]);
+  }, []);
 
   const createFile = useCallback(async (): Promise<boolean> => {
     setStorageError(null);
     try {
       const result = await createNewJsonFile();
       if (!result) return false;
-      clearPendingSaveTimer();
+      const coordinator = coordinatorRef.current!;
+      coordinator.resetSession(result.handle, result.snapshot);
       fileHandleRef.current = result.handle;
       setHasFileHandle(result.handle !== null);
+      hasFileHandleRef.current = result.handle !== null;
       dataRef.current = result.data;
       fileNameRef.current = result.fileName;
       setData(result.data);
       setFileName(result.fileName);
-      saveDraftToLocalStorage(result.data, result.fileName);
-      setSaveStatus('saved');
+      setConflictState(null);
+      setPermissionLost(false);
+      setInterruptedSaveRecovered(false);
+      setMigrationNotice(null);
+      setHasUnexportedLocalEdits(false);
+
+      const persistRes = saveWorkingCopy(
+        result.data,
+        buildMeta(result.fileName, {
+          hasDiskTarget: result.handle !== null,
+          hasUnsavedDiskChanges: false,
+          snapshot: result.snapshot,
+        })
+      );
+      setDraftPersisted(persistRes.ok);
+      draftPersistedRef.current = persistRes.ok;
+      if (!persistRes.ok) {
+        setStorageBlocked(true);
+        setStorageError(persistRes.error);
+      }
+
+      setSaveStatus(result.handle ? 'saved' : persistRes.ok ? 'local-draft' : 'unsaved');
       return true;
     } catch (err) {
       setStorageError(err instanceof Error ? err.message : 'Failed to create JSON file.');
       return false;
     }
-  }, [clearPendingSaveTimer]);
+  }, []);
 
   const loadExample = useCallback(() => {
-    clearPendingSaveTimer();
+    const coordinator = coordinatorRef.current!;
+    coordinator.resetSession(null, null);
     setStorageError(null);
     fileHandleRef.current = null;
     setHasFileHandle(false);
+    hasFileHandleRef.current = false;
+    setConflictState(null);
+    setPermissionLost(false);
+    setInterruptedSaveRecovered(false);
+    setMigrationNotice(null);
+    setHasUnexportedLocalEdits(false);
+
     const example = createExampleDataFile();
     dataRef.current = example;
     fileNameRef.current = 'example-gimme-data.json';
     setData(example);
     setFileName('example-gimme-data.json');
-    saveDraftToLocalStorage(example, 'example-gimme-data.json');
-    setSaveStatus('saved');
-  }, [clearPendingSaveTimer]);
+
+    const persistRes = saveWorkingCopy(
+      example,
+      buildMeta('example-gimme-data.json', {
+        hasDiskTarget: false,
+        hasUnsavedDiskChanges: false,
+        snapshot: null,
+      })
+    );
+    setDraftPersisted(persistRes.ok);
+    draftPersistedRef.current = persistRes.ok;
+    if (!persistRes.ok) {
+      setStorageBlocked(true);
+      setStorageError(persistRes.error);
+    }
+
+    setSaveStatus(persistRes.ok ? 'local-draft' : 'unsaved');
+  }, []);
 
   const downloadBackup = useCallback(() => {
     if (!dataRef.current) return;
     downloadBackupJson(dataRef.current, fileNameRef.current);
+    setHasUnexportedLocalEdits(false);
+  }, []);
+
+  const retrySave = useCallback(async (): Promise<boolean> => {
+    const handle = fileHandleRef.current;
+    const current = dataRef.current;
+    if (!handle || !current) return false;
+    return coordinatorRef.current!.flushNow(current, { requestPermission: true });
+  }, []);
+
+  const resolveConflictKeepMine = useCallback(async (): Promise<boolean> => {
+    const handle = fileHandleRef.current;
+    const current = dataRef.current;
+    if (!handle || !current) return false;
+    return coordinatorRef.current!.flushNow(current, {
+      forceOverwrite: true,
+      requestPermission: true,
+    });
+  }, []);
+
+  const resolveConflictReloadDisk = useCallback(async (): Promise<boolean> => {
+    const handle = fileHandleRef.current;
+    if (!handle) return false;
+    try {
+      const result = await readFromFileHandle(handle);
+      const coordinator = coordinatorRef.current!;
+      coordinator.resetSession(handle, result.snapshot);
+      dataRef.current = result.data;
+      fileNameRef.current = result.fileName;
+      setData(result.data);
+      setFileName(result.fileName);
+      setConflictState(null);
+      setPermissionLost(false);
+      setInterruptedSaveRecovered(false);
+      setHasUnexportedLocalEdits(false);
+      setStorageError(null);
+      setMigrationNotice(
+        result.migratedFrom
+          ? `Reloaded and migrated ${result.fileName} from ${result.migratedFrom} to schemaVersion 1.`
+          : null
+      );
+      const persistRes = saveWorkingCopy(
+        result.data,
+        buildMeta(result.fileName, {
+          hasDiskTarget: true,
+          hasUnsavedDiskChanges: false,
+          snapshot: result.snapshot,
+        })
+      );
+      setDraftPersisted(persistRes.ok);
+      draftPersistedRef.current = persistRes.ok;
+      setSaveStatus('saved');
+      return true;
+    } catch (err) {
+      setStorageError(err instanceof Error ? err.message : 'Failed to reload file from disk.');
+      return false;
+    }
+  }, []);
+
+  const downloadPreservedRecovery = useCallback(() => {
+    if (!recoveryDocument) return;
+    downloadRawRecoveryFile(
+      recoveryDocument.rawText,
+      recoveryDocument.fileName || 'gimme-recovery.json'
+    );
+  }, [recoveryDocument]);
+
+  const discardPreservedRecovery = useCallback(() => {
+    const clearDraftToo = dataRef.current === null;
+    clearPreservedRecovery({ alsoClearCorruptedDraft: clearDraftToo });
+    setRecoveryDocument(null);
+    if (clearDraftToo) {
+      setStorageError(null);
+    }
+  }, []);
+
+  const hasUnsavedWorkForClose = useCallback((): boolean => {
+    if (!dataRef.current) return false;
+    const status = saveStatusRef.current;
+    if (status === 'conflict' || status === 'unsaved' || status === 'saving') return true;
+    if (!hasFileHandleRef.current && hasUnexportedLocalEdits) return true;
+    return false;
+  }, [hasUnexportedLocalEdits]);
+
+  const flushPendingSave = useCallback(async (): Promise<boolean> => {
+    if (!fileHandleRef.current || !dataRef.current) return true;
+    if (!coordinatorRef.current!.hasPendingWork() && saveStatusRef.current === 'saved') {
+      return true;
+    }
+    return coordinatorRef.current!.flushNow(dataRef.current);
   }, []);
 
   const closeFile = useCallback(() => {
-    clearPendingSaveTimer();
+    coordinatorRef.current?.resetSession(null, null);
     fileHandleRef.current = null;
     setHasFileHandle(false);
+    hasFileHandleRef.current = false;
     dataRef.current = null;
     fileNameRef.current = 'gimme-data.json';
     setData(null);
     setFileName('gimme-data.json');
     setSaveStatus('saved');
+    setConflictState(null);
+    setPermissionLost(false);
+    setInterruptedSaveRecovered(false);
+    setMigrationNotice(null);
+    setHasUnexportedLocalEdits(false);
+    setDraftPersisted(false);
+    draftPersistedRef.current = false;
     setStorageError(null);
-    clearDraftFromLocalStorage();
-  }, [clearPendingSaveTimer]);
+    // Scoped cleanup: only removes gimme:draft* keys, never touches non-Gimme origin data.
+    clearWorkingCopy();
+  }, []);
 
   const replaceData = useCallback(
     (nextData: GimmeDataFile) => {
@@ -272,6 +578,18 @@ export function useGimmeStore() {
 
   const clearStorageError = useCallback(() => {
     setStorageError(null);
+  }, []);
+
+  const dismissMigrationNotice = useCallback(() => {
+    setMigrationNotice(null);
+  }, []);
+
+  const dismissInterruptedNotice = useCallback(() => {
+    setInterruptedSaveRecovered(false);
+  }, []);
+
+  const dismissAssetFailureNotice = useCallback(() => {
+    setAssetFailureNotice(null);
   }, []);
 
   const setCurrency = useCallback(
@@ -437,7 +755,16 @@ export function useGimmeStore() {
     saveStatus,
     hasFileHandle,
     fsaSupported: isFileSystemAccessSupported(),
+    storageBlocked,
     storageError,
+    recoveryDocument,
+    migrationNotice,
+    interruptedSaveRecovered,
+    conflictState,
+    permissionLost,
+    assetFailureNotice,
+    draftPersisted,
+    hasUnexportedLocalEdits,
     hidePrices,
     theme,
     language,
@@ -448,6 +775,16 @@ export function useGimmeStore() {
     closeFile,
     replaceData,
     clearStorageError,
+    retrySave,
+    resolveConflictKeepMine,
+    resolveConflictReloadDisk,
+    downloadPreservedRecovery,
+    discardPreservedRecovery,
+    dismissMigrationNotice,
+    dismissInterruptedNotice,
+    dismissAssetFailureNotice,
+    hasUnsavedWorkForClose,
+    flushPendingSave,
     setCurrency,
     toggleHidePrices,
     setTheme,

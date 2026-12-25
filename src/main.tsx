@@ -6,15 +6,35 @@ import '@fontsource/plus-jakarta-sans/600.css';
 import '@fontsource/plus-jakarta-sans/700.css';
 import './styles/index.css';
 import { App } from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { readValidatedPreferences } from './lib/storage/safeStorage';
 
-// Hydrate theme before React mounts (CSP-safe, no inline script in index.html)
-const savedTheme = localStorage.getItem('gimme:theme');
-if (savedTheme === 'dark') {
-  document.documentElement.classList.add('dark');
+declare global {
+  interface Window {
+    __GIMME_BOOT__?: {
+      markMounted: () => void;
+      setCanSafeReload: (fn: () => boolean) => void;
+      resetGimmeKeysOnly: () => void;
+      renderFallback: (reason?: string) => void;
+    };
+  }
 }
 
-createRoot(document.getElementById('root')!).render(
+// Guard storage access and hydrate validated theme before React mounts (CSP-safe).
+const prefs = readValidatedPreferences();
+document.documentElement.classList.toggle('dark', prefs.theme === 'dark');
+
+const rootElement = document.getElementById('root');
+if (!rootElement) {
+  throw new Error('Root element #root not found.');
+}
+
+createRoot(rootElement).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>
 );
+
+window.__GIMME_BOOT__?.markMounted();
