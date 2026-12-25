@@ -54,13 +54,13 @@ export function SafeCloseModal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby="gimme-safe-close-title"
+        aria-labelledby="gimerra-safe-close-title"
         className="w-full max-w-md rounded-3xl border border-hairline bg-elevated p-6 text-ink"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <AlertTriangle className="h-5 w-5 shrink-0 text-coral" strokeWidth={1.75} />
-            <h2 id="gimme-safe-close-title" className="text-base font-bold">
+            <h2 id="gimerra-safe-close-title" className="text-base font-bold">
               {t.safeCloseTitle}
             </h2>
           </div>

@@ -1,12 +1,12 @@
-import type { GimmeDataFile } from '../../types/game';
+import type { GimerraDataFile } from '../../types/game';
 import type { AiSyncDiffReport } from './diffEngine';
 
 export function applyApprovedFills(
-  current: GimmeDataFile,
+  current: GimerraDataFile,
   report: AiSyncDiffReport,
   approvedNewExperiences: Set<string>,
   approvedNewCategories: Set<string>
-): GimmeDataFile {
+): GimerraDataFile {
   const fillMap = new Map(report.fills.map((f) => [f.gameId, f]));
   const today = new Date().toISOString().slice(0, 10);
 

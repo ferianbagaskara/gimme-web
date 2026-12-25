@@ -83,20 +83,20 @@ export interface GameEntry {
   updatedAt: string;
 }
 
-export interface GimmeVocabularies {
+export interface GimerraVocabularies {
   stores: string[];
   experiences: string[];
   categories: string[];
 }
 
-export type VocabularyKey = keyof GimmeVocabularies;
+export type VocabularyKey = keyof GimerraVocabularies;
 
-export interface GimmeDataFile {
+export interface GimerraDataFile {
   schemaVersion: 1;
   exportedAt: string;
   settings: {
     currency: CurrencyCode;
   };
-  vocabularies: GimmeVocabularies;
+  vocabularies: GimerraVocabularies;
   games: GameEntry[];
 }

@@ -1,7 +1,7 @@
 import type {
   DiskSnapshot,
   ExternalConflictState,
-  GimmeDataFile,
+  GimerraDataFile,
 } from '../../types/game';
 import {
   ExternalFileConflictError,
@@ -13,7 +13,7 @@ import {
 
 export interface SaveCoordinatorCallbacks {
   onSaving: () => void;
-  onSaved: (snapshot: DiskSnapshot, data: GimmeDataFile) => void;
+  onSaved: (snapshot: DiskSnapshot, data: GimerraDataFile) => void;
   onConflict: (conflict: ExternalConflictState) => void;
   onPermissionLost: (state: 'prompt' | 'denied', message: string) => void;
   onError: (message: string) => void;
@@ -31,11 +31,11 @@ export class DiskSaveCoordinator {
   private debounceMs: number;
   private timerId: ReturnType<typeof setTimeout> | null = null;
   private inFlight = false;
-  private pendingData: GimmeDataFile | null = null;
+  private pendingData: GimerraDataFile | null = null;
   private pendingOptions: FlushOptions = {};
   private writer: (
     handle: FsaFileHandle,
-    data: GimmeDataFile,
+    data: GimerraDataFile,
     options?: WriteToFileOptions
   ) => Promise<DiskSnapshot>;
   private callbacks: SaveCoordinatorCallbacks;
@@ -80,7 +80,7 @@ export class DiskSaveCoordinator {
     return this.inFlight || this.pendingData !== null || this.timerId !== null;
   }
 
-  public scheduleSave(data: GimmeDataFile): void {
+  public scheduleSave(data: GimerraDataFile): void {
     if (!this.handle) return;
     this.pendingData = data;
     this.callbacks.onSaving();
@@ -98,7 +98,7 @@ export class DiskSaveCoordinator {
     }, this.debounceMs);
   }
 
-  public async flushNow(data?: GimmeDataFile, options: FlushOptions = {}): Promise<boolean> {
+  public async flushNow(data?: GimerraDataFile, options: FlushOptions = {}): Promise<boolean> {
     if (!this.handle) return false;
     if (data) {
       this.pendingData = data;

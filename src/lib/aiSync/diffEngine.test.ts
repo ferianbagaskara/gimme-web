@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { GameEntry, GimmeDataFile } from '../../types/game';
+import type { GameEntry, GimerraDataFile } from '../../types/game';
 import { applyApprovedFills } from './applyMerge';
 import { computeAiSyncDiff, stripJsonFences } from './diffEngine';
 
-function createFixture(games: GameEntry[]): GimmeDataFile {
+function createFixture(games: GameEntry[]): GimerraDataFile {
   return {
     schemaVersion: 1,
     exportedAt: '2026-12-24T09:00:00Z',

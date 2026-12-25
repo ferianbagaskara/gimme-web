@@ -1,4 +1,4 @@
-import type { CurrencyCode, GameEntry, GimmeDataFile } from '../types/game';
+import type { CurrencyCode, GameEntry, GimerraDataFile } from '../types/game';
 
 export const CURRENCY_META: Record<CurrencyCode, { symbol: string; locale: string; label: string }> = {
   IDR: { symbol: 'Rp', locale: 'id-ID', label: 'IDR (Rp)' },
@@ -38,7 +38,7 @@ export function needsAiFill(entry: GameEntry): boolean {
   );
 }
 
-export function createEmptyDataFile(): GimmeDataFile {
+export function createEmptyDataFile(): GimerraDataFile {
   return {
     schemaVersion: 1,
     exportedAt: new Date().toISOString(),

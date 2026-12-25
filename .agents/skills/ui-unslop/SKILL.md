@@ -1,9 +1,9 @@
 ---
 name: ui-unslop
-description: Enforces Gimme's Soft Modern Consumer (Anti-Slop) visual language across all React components and Tailwind v4 CSS. Use whenever creating, styling, or reviewing UI components, pages, modals, or responsive layouts.
+description: Enforces Gimerra's Soft Modern Consumer (Anti-Slop) visual language across all React components and Tailwind v4 CSS. Use whenever creating, styling, or reviewing UI components, pages, modals, or responsive layouts.
 ---
 
-# UI Unslop — Gimme Visual Guardrails
+# UI Unslop — Gimerra Visual Guardrails
 
 ## Automated Pre-Check
 Always run the scanner before finishing UI work:

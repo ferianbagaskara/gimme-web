@@ -1,12 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { getStrings } from '../../lib/i18n';
-import type { GimmeVocabularies, Language, VocabularyKey } from '../../types/game';
+import type { GimerraVocabularies, Language, VocabularyKey } from '../../types/game';
 
 interface VocabularyManagerModalProps {
   open: boolean;
   lang: Language;
-  vocabularies: GimmeVocabularies;
+  vocabularies: GimerraVocabularies;
   onClose: () => void;
   onAdd: (key: VocabularyKey, value: string) => void;
   onRename: (key: VocabularyKey, oldValue: string, newValue: string) => void;

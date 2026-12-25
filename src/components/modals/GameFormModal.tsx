@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ChevronDown, ChevronUp, Info, Trash2, X } from 'lucide-react';
-import type { GamePatch, NewGameInput } from '../../hooks/useGimmeStore';
+import type { GamePatch, NewGameInput } from '../../hooks/useGimerraStore';
 import { CURRENCY_META } from '../../lib/defaults';
 import {
   getBacklogStatusLabel,
@@ -12,7 +12,7 @@ import type {
   BacklogStatus,
   CurrencyCode,
   GameEntry,
-  GimmeVocabularies,
+  GimerraVocabularies,
   Language,
   MyRating,
   PlayPriority,
@@ -22,7 +22,7 @@ export interface GameFormModalProps {
   open: boolean;
   mode: 'add' | 'edit';
   initialGame: GameEntry | null;
-  vocabularies: GimmeVocabularies;
+  vocabularies: GimerraVocabularies;
   currency: CurrencyCode;
   lang: Language;
   onClose: () => void;

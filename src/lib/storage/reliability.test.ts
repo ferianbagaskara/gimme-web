@@ -4,14 +4,14 @@ import {
   handleDeploymentAssetFailure,
   isDeploymentAssetError,
 } from '../startup/assetRecovery';
-import type { DiskSnapshot, ExternalConflictState, GimmeDataFile } from '../../types/game';
+import type { DiskSnapshot, ExternalConflictState, GimerraDataFile } from '../../types/game';
 import {
   clearWorkingCopy,
   computeContentHash,
   ExternalFileConflictError,
   IncompatibleDocumentError,
   loadWorkingCopy,
-  parseAndMigrateGimmeDocument,
+  parseAndMigrateGimerraDocument,
   PermissionLostError,
   saveWorkingCopy,
   writeToFileHandle,
@@ -19,7 +19,7 @@ import {
   type FsaPermissionState,
 } from './fileStorage';
 import {
-  clearGimmeStorageOnly,
+  clearGimerraStorageOnly,
   readValidatedPreferences,
   SESSION_KEYS,
   STORAGE_KEYS,
@@ -74,7 +74,7 @@ function createBlockedStorage(): Storage {
   };
 }
 
-function makeSampleData(name = 'Hollow Knight', price = 165999): GimmeDataFile {
+function makeSampleData(name = 'Hollow Knight', price = 165999): GimerraDataFile {
   const base = createEmptyDataFile();
   return {
     ...base,
@@ -116,7 +116,7 @@ function createFakeFileHandle(options: {
   const writes: string[] = [];
 
   const handle: FsaFileHandle = {
-    name: options.name ?? 'gimme-data.json',
+    name: options.name ?? 'gimerra-data.json',
     async getFile() {
       const current = content;
       const mod = lastModified;
@@ -194,7 +194,7 @@ describe('safe storage & preference validation', () => {
     expect(loadRes.kind).toBe('storage-blocked');
   });
 
-  it('repairs invalid Gimme preference values without touching sibling keys', () => {
+  it('repairs invalid Gimerra preference values without touching sibling keys', () => {
     const storage = createMemoryStorage({
       [STORAGE_KEYS.THEME]: 'neon-purple',
       [STORAGE_KEYS.LANGUAGE]: 'fr',
@@ -217,13 +217,15 @@ describe('safe storage & preference validation', () => {
     expect(storage.getItem('finans:currency')).toBe('IDR');
   });
 
-  it('scopes cleanup strictly to gimme:* and leaves FINANS untouched', () => {
+  it('scopes cleanup strictly to gimerra:* and legacy gimme:* and leaves FINANS untouched', () => {
     const storage = createMemoryStorage({
       [STORAGE_KEYS.DRAFT_DATA]: '{"schemaVersion":1}',
-      [STORAGE_KEYS.DRAFT_META]: '{"fileName":"gimme-data.json"}',
-      [STORAGE_KEYS.DRAFT_FILENAME]: 'gimme-data.json',
+      [STORAGE_KEYS.DRAFT_META]: '{"fileName":"gimerra-data.json"}',
+      [STORAGE_KEYS.DRAFT_FILENAME]: 'gimerra-data.json',
       [STORAGE_KEYS.RECOVERY_BACKUP]: '{"rawText":"{bad"}',
       [STORAGE_KEYS.THEME]: 'dark',
+      'gimme:theme': 'light',
+      'gimme:draftData': '{"schemaVersion":1}',
       'finans:accounts': '[{"id":"a1"}]',
       'finans:transactions': '[{"id":"t1"}]',
       'finans:theme': 'light',
@@ -234,18 +236,82 @@ describe('safe storage & preference validation', () => {
     expect(storage.getItem(STORAGE_KEYS.DRAFT_DATA)).toBeNull();
     expect(storage.getItem(STORAGE_KEYS.DRAFT_META)).toBeNull();
     expect(storage.getItem(STORAGE_KEYS.DRAFT_FILENAME)).toBeNull();
+    expect(storage.getItem('gimme:draftData')).toBeNull();
     expect(storage.getItem(STORAGE_KEYS.THEME)).toBe('dark');
     expect(storage.getItem('finans:accounts')).toBe('[{"id":"a1"}]');
     expect(storage.getItem('finans:transactions')).toBe('[{"id":"t1"}]');
 
-    const cleared = clearGimmeStorageOnly(storage);
+    const cleared = clearGimerraStorageOnly(storage);
     expect(cleared.error).toBeNull();
     expect(storage.getItem(STORAGE_KEYS.THEME)).toBeNull();
     expect(storage.getItem(STORAGE_KEYS.RECOVERY_BACKUP)).toBeNull();
+    expect(storage.getItem('gimme:theme')).toBeNull();
     expect(storage.getItem('finans:accounts')).toBe('[{"id":"a1"}]');
     expect(storage.getItem('finans:transactions')).toBe('[{"id":"t1"}]');
     expect(storage.getItem('finans:theme')).toBe('light');
     expect(storage.getItem('other_app_key')).toBe('keep-me');
+  });
+
+  it('migrates legacy gimme:* preferences silently to gimerra:* when new keys are absent', () => {
+    const storage = createMemoryStorage({
+      'gimme:theme': 'dark',
+      'gimme:language': 'id',
+      'gimme:hidePrices': 'true',
+      'finans:theme': 'light',
+    });
+
+    const prefs = readValidatedPreferences(storage);
+    expect(prefs.theme).toBe('dark');
+    expect(prefs.language).toBe('id');
+    expect(prefs.hidePrices).toBe(true);
+    expect(storage.getItem(STORAGE_KEYS.THEME)).toBe('dark');
+    expect(storage.getItem(STORAGE_KEYS.LANGUAGE)).toBe('id');
+    expect(storage.getItem(STORAGE_KEYS.HIDE_PRICES)).toBe('true');
+    expect(storage.getItem('finans:theme')).toBe('light');
+  });
+
+  it('prefers gimerra:* preferences over legacy gimme:* when both exist', () => {
+    const storage = createMemoryStorage({
+      [STORAGE_KEYS.THEME]: 'light',
+      [STORAGE_KEYS.LANGUAGE]: 'en',
+      [STORAGE_KEYS.HIDE_PRICES]: 'false',
+      'gimme:theme': 'dark',
+      'gimme:language': 'id',
+      'gimme:hidePrices': 'true',
+    });
+
+    const prefs = readValidatedPreferences(storage);
+    expect(prefs.theme).toBe('light');
+    expect(prefs.language).toBe('en');
+    expect(prefs.hidePrices).toBe(false);
+  });
+
+  it('migrates legacy gimme:draft* working copy silently to gimerra:draft*', () => {
+    const sample = makeSampleData('Hades II', 250000);
+    const meta = {
+      fileName: 'my-games.json',
+      updatedAt: '2026-12-25T00:00:00.000Z',
+      hasDiskTarget: false,
+      hasUnsavedDiskChanges: false,
+      lastDiskModified: null,
+      lastDiskSize: null,
+      lastDiskContentHash: null,
+    };
+    const storage = createMemoryStorage({
+      'gimme:draftData': JSON.stringify(sample),
+      'gimme:draftFileName': 'my-games.json',
+      'gimme:draftMeta': JSON.stringify(meta),
+    });
+
+    const loaded = loadWorkingCopy(storage);
+    expect(loaded.kind).toBe('loaded');
+    if (loaded.kind === 'loaded') {
+      expect(loaded.fileName).toBe('my-games.json');
+      expect(loaded.data.games[0].name).toBe('Hades II');
+    }
+    expect(storage.getItem(STORAGE_KEYS.DRAFT_DATA)).toBe(JSON.stringify(sample));
+    expect(storage.getItem(STORAGE_KEYS.DRAFT_FILENAME)).toBe('my-games.json');
+    expect(storage.getItem(STORAGE_KEYS.DRAFT_META)).toBe(JSON.stringify(meta));
   });
 });
 
@@ -314,7 +380,7 @@ describe('corrupted documents & legacy schema migration', () => {
       ],
     });
 
-    const parsed = parseAndMigrateGimmeDocument(legacy);
+    const parsed = parseAndMigrateGimerraDocument(legacy);
     expect(parsed.migratedFrom).toBe('unversioned');
     expect(parsed.data.schemaVersion).toBe(1);
     expect(parsed.data.settings.currency).toBe('IDR');
@@ -338,7 +404,7 @@ describe('corrupted documents & legacy schema migration', () => {
       vocabularies: { stores: ['N/A'], experiences: [], categories: [] },
       games: [{ name: 'No ID Game', backlogStatus: 'Not Started' }],
     });
-    expect(() => parseAndMigrateGimmeDocument(badV1)).toThrow(IncompatibleDocumentError);
+    expect(() => parseAndMigrateGimerraDocument(badV1)).toThrow(IncompatibleDocumentError);
   });
 
   it('recovers interrupted saves by flagging hasUnsavedDiskChanges on load', () => {
@@ -347,7 +413,7 @@ describe('corrupted documents & legacy schema migration', () => {
     saveWorkingCopy(
       data,
       {
-        fileName: 'gimme-data.json',
+        fileName: 'gimerra-data.json',
         updatedAt: '2026-12-25T00:00:00.000Z',
         hasDiskTarget: true,
         hasUnsavedDiskChanges: true,
@@ -373,7 +439,7 @@ describe('deployment asset-failure recovery', () => {
     expect(
       isDeploymentAssetError({
         targetTagName: 'SCRIPT',
-        resourceUrl: 'https://example.com/gimme-web/assets/index-abc123.js',
+        resourceUrl: 'https://example.com/gimerra-web/assets/index-abc123.js',
       })
     ).toBe(true);
     expect(

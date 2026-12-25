@@ -11,7 +11,7 @@ import type {
   BacklogStatus,
   CurrencyCode,
   GameEntry,
-  GimmeVocabularies,
+  GimerraVocabularies,
   Language,
   MyRating,
   PlayPriority,
@@ -20,7 +20,7 @@ import { PriorityBadge, RatingBadge, StatusPill } from '../TierBadge';
 
 export interface LibraryViewProps {
   games: GameEntry[];
-  vocabularies: GimmeVocabularies;
+  vocabularies: GimerraVocabularies;
   currency: CurrencyCode;
   hidePrices: boolean;
   lang: Language;

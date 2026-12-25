@@ -6,7 +6,7 @@ import type {
   DraftMeta,
   ExternalConflictState,
   GameEntry,
-  GimmeDataFile,
+  GimerraDataFile,
   MyRating,
   PlayPriority,
   PreservedDocument,
@@ -14,7 +14,8 @@ import type {
 } from '../../types/game';
 import {
   isLocalStorageAvailable,
-  safeGetLocalItem,
+  LEGACY_STORAGE_KEYS,
+  readLocalItemWithLegacyFallback,
   safeRemoveLocalItem,
   safeSetLocalItem,
   STORAGE_KEYS,
@@ -62,7 +63,7 @@ interface FsaWindow {
 }
 
 export interface OpenedJsonResult {
-  data: GimmeDataFile;
+  data: GimerraDataFile;
   fileName: string;
   handle: FsaFileHandle | null;
   snapshot: DiskSnapshot | null;
@@ -72,7 +73,7 @@ export interface OpenedJsonResult {
 }
 
 export interface ParsedMigrationResult {
-  data: GimmeDataFile;
+  data: GimerraDataFile;
   migratedFrom: string | null;
   warnings: string[];
 }
@@ -93,7 +94,7 @@ export type LoadWorkingCopyResult =
     }
   | {
       kind: 'loaded';
-      data: GimmeDataFile;
+      data: GimerraDataFile;
       fileName: string;
       meta: DraftMeta;
       migratedFrom: string | null;
@@ -185,7 +186,7 @@ const VALID_PRIORITIES: ReadonlySet<string> = new Set<PlayPriority>([
 
 const JSON_PICKER_TYPES: FsaPickerType[] = [
   {
-    description: 'Gimme JSON file',
+    description: 'Gimerra JSON file',
     accept: { 'application/json': ['.json'] },
   },
 ];
@@ -407,7 +408,7 @@ export function isFileSystemAccessSupported(): boolean {
 function buildVocabularies(
   rawVocab: unknown,
   games: GameEntry[]
-): { vocabularies: GimmeDataFile['vocabularies']; migrated: boolean } {
+): { vocabularies: GimerraDataFile['vocabularies']; migrated: boolean } {
   const defaults = createEmptyDataFile().vocabularies;
   let migrated = false;
 
@@ -453,7 +454,7 @@ function buildVocabularies(
   };
 }
 
-export function parseAndMigrateGimmeDocument(rawText: string): ParsedMigrationResult {
+export function parseAndMigrateGimerraDocument(rawText: string): ParsedMigrationResult {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawText);
@@ -487,7 +488,7 @@ export function parseAndMigrateGimmeDocument(rawText: string): ParsedMigrationRe
     if (typeof rawVersion === 'number' && rawVersion > 1) {
       throw new IncompatibleDocumentError(
         'unsupported_version',
-        `Unsupported schemaVersion ${rawVersion}. This version of Gimme supports schemaVersion 1.`,
+        `Unsupported schemaVersion ${rawVersion}. This version of Gimerra supports schemaVersion 1.`,
         rawText
       );
     }
@@ -552,7 +553,7 @@ export function parseAndMigrateGimmeDocument(rawText: string): ParsedMigrationRe
     warnings.push('Backfilled missing vocabularies from defaults and existing entries.');
   }
 
-  const data: GimmeDataFile = {
+  const data: GimerraDataFile = {
     schemaVersion: 1,
     exportedAt:
       typeof parsed.exportedAt === 'string' && parsed.exportedAt.length > 0
@@ -573,7 +574,7 @@ export function parseAndMigrateGimmeDocument(rawText: string): ParsedMigrationRe
   };
 }
 
-export function validateGimmeDataFile(raw: unknown): GimmeDataFile {
+export function validateGimerraDataFile(raw: unknown): GimerraDataFile {
   if (!isRecord(raw)) {
     throw new Error('Invalid JSON structure: expected an object.');
   }
@@ -586,12 +587,16 @@ export function validateGimmeDataFile(raw: unknown): GimmeDataFile {
   if (!Array.isArray(raw.games)) {
     throw new Error('Invalid JSON structure: "games" must be an array.');
   }
-  const { data } = parseAndMigrateGimmeDocument(JSON.stringify(raw));
+  const { data } = parseAndMigrateGimerraDocument(JSON.stringify(raw));
   return data;
 }
 
 function readPreservedBackup(storage?: Storage | null): PreservedDocument | null {
-  const res = safeGetLocalItem(STORAGE_KEYS.RECOVERY_BACKUP, storage);
+  const res = readLocalItemWithLegacyFallback(
+    STORAGE_KEYS.RECOVERY_BACKUP,
+    LEGACY_STORAGE_KEYS.RECOVERY_BACKUP,
+    storage
+  );
   if (!res.ok || !res.value) return null;
   try {
     const parsed: unknown = JSON.parse(res.value);
@@ -630,6 +635,7 @@ export function clearPreservedRecovery(
   storage?: Storage | null
 ): void {
   safeRemoveLocalItem(STORAGE_KEYS.RECOVERY_BACKUP, storage);
+  safeRemoveLocalItem(LEGACY_STORAGE_KEYS.RECOVERY_BACKUP, storage);
   if (options?.alsoClearCorruptedDraft) {
     clearWorkingCopy(storage);
   }
@@ -637,7 +643,7 @@ export function clearPreservedRecovery(
 
 function parseDraftMeta(raw: string | null, fallbackFileName: string): DraftMeta {
   const fallback: DraftMeta = {
-    fileName: fallbackFileName || 'gimme-data.json',
+    fileName: fallbackFileName || 'gimerra-data.json',
     updatedAt: new Date().toISOString(),
     hasDiskTarget: false,
     hasUnsavedDiskChanges: false,
@@ -672,7 +678,7 @@ function parseDraftMeta(raw: string | null, fallbackFileName: string): DraftMeta
 }
 
 export function saveWorkingCopy(
-  data: GimmeDataFile,
+  data: GimerraDataFile,
   meta: DraftMeta,
   storage?: Storage | null
 ): { ok: boolean; error: string | null } {
@@ -689,6 +695,9 @@ export function clearWorkingCopy(storage?: Storage | null): void {
   safeRemoveLocalItem(STORAGE_KEYS.DRAFT_DATA, storage);
   safeRemoveLocalItem(STORAGE_KEYS.DRAFT_FILENAME, storage);
   safeRemoveLocalItem(STORAGE_KEYS.DRAFT_META, storage);
+  safeRemoveLocalItem(LEGACY_STORAGE_KEYS.DRAFT_DATA, storage);
+  safeRemoveLocalItem(LEGACY_STORAGE_KEYS.DRAFT_FILENAME, storage);
+  safeRemoveLocalItem(LEGACY_STORAGE_KEYS.DRAFT_META, storage);
 }
 
 export function loadWorkingCopy(storage?: Storage | null): LoadWorkingCopyResult {
@@ -701,7 +710,11 @@ export function loadWorkingCopy(storage?: Storage | null): LoadWorkingCopyResult
   }
 
   const existingBackup = readPreservedBackup(storage);
-  const rawRes = safeGetLocalItem(STORAGE_KEYS.DRAFT_DATA, storage);
+  const rawRes = readLocalItemWithLegacyFallback(
+    STORAGE_KEYS.DRAFT_DATA,
+    LEGACY_STORAGE_KEYS.DRAFT_DATA,
+    storage
+  );
   if (!rawRes.ok) {
     return {
       kind: 'storage-blocked',
@@ -713,14 +726,22 @@ export function loadWorkingCopy(storage?: Storage | null): LoadWorkingCopyResult
     return { kind: 'empty', preservedBackup: existingBackup };
   }
 
-  const fileNameRes = safeGetLocalItem(STORAGE_KEYS.DRAFT_FILENAME, storage);
-  const metaRes = safeGetLocalItem(STORAGE_KEYS.DRAFT_META, storage);
+  const fileNameRes = readLocalItemWithLegacyFallback(
+    STORAGE_KEYS.DRAFT_FILENAME,
+    LEGACY_STORAGE_KEYS.DRAFT_FILENAME,
+    storage
+  );
+  const metaRes = readLocalItemWithLegacyFallback(
+    STORAGE_KEYS.DRAFT_META,
+    LEGACY_STORAGE_KEYS.DRAFT_META,
+    storage
+  );
   const fallbackFileName =
-    fileNameRes.ok && fileNameRes.value ? fileNameRes.value : 'gimme-data.json';
+    fileNameRes.ok && fileNameRes.value ? fileNameRes.value : 'gimerra-data.json';
   const meta = parseDraftMeta(metaRes.ok ? metaRes.value : null, fallbackFileName);
 
   try {
-    const { data, migratedFrom, warnings } = parseAndMigrateGimmeDocument(rawRes.value);
+    const { data, migratedFrom, warnings } = parseAndMigrateGimerraDocument(rawRes.value);
     let storageError: string | null = null;
     let preservedBackup = existingBackup;
 
@@ -768,7 +789,7 @@ export function loadWorkingCopy(storage?: Storage | null): LoadWorkingCopyResult
         ? err
         : new IncompatibleDocumentError(
             'corrupted_json',
-            err instanceof Error ? err.message : 'Unable to parse stored Gimme document.',
+            err instanceof Error ? err.message : 'Unable to parse stored Gimerra document.',
             rawRes.value
           );
 
@@ -790,7 +811,7 @@ export function loadWorkingCopy(storage?: Storage | null): LoadWorkingCopyResult
 }
 
 export function loadDraftFromLocalStorage(): {
-  data: GimmeDataFile;
+  data: GimerraDataFile;
   fileName: string;
 } | null {
   const result = loadWorkingCopy();
@@ -798,7 +819,7 @@ export function loadDraftFromLocalStorage(): {
   return { data: result.data, fileName: result.fileName };
 }
 
-export function saveDraftToLocalStorage(data: GimmeDataFile, fileName: string): void {
+export function saveDraftToLocalStorage(data: GimerraDataFile, fileName: string): void {
   saveWorkingCopy(data, {
     fileName,
     updatedAt: new Date().toISOString(),
@@ -838,10 +859,10 @@ function openJsonFileViaInput(): Promise<OpenedJsonResult | null> {
       }
       try {
         const rawText = await file.text();
-        const { data, migratedFrom, warnings } = parseAndMigrateGimmeDocument(rawText);
+        const { data, migratedFrom, warnings } = parseAndMigrateGimerraDocument(rawText);
         resolve({
           data,
-          fileName: file.name || 'gimme-data.json',
+          fileName: file.name || 'gimerra-data.json',
           handle: null,
           snapshot: createDiskSnapshot(file, rawText),
           migratedFrom,
@@ -877,10 +898,10 @@ export async function openJsonFile(): Promise<OpenedJsonResult | null> {
       if (!handle) return null;
       const file = await handle.getFile();
       const rawText = await file.text();
-      const { data, migratedFrom, warnings } = parseAndMigrateGimmeDocument(rawText);
+      const { data, migratedFrom, warnings } = parseAndMigrateGimerraDocument(rawText);
       return {
         data,
-        fileName: handle.name || file.name || 'gimme-data.json',
+        fileName: handle.name || file.name || 'gimerra-data.json',
         handle,
         snapshot: createDiskSnapshot(file, rawText),
         migratedFrom,
@@ -897,7 +918,7 @@ export async function openJsonFile(): Promise<OpenedJsonResult | null> {
 }
 
 export async function readFromFileHandle(handle: FsaFileHandle): Promise<{
-  data: GimmeDataFile;
+  data: GimerraDataFile;
   fileName: string;
   snapshot: DiskSnapshot;
   migratedFrom: string | null;
@@ -912,10 +933,10 @@ export async function readFromFileHandle(handle: FsaFileHandle): Promise<{
   }
   const file = await handle.getFile();
   const rawText = await file.text();
-  const { data, migratedFrom, warnings } = parseAndMigrateGimmeDocument(rawText);
+  const { data, migratedFrom, warnings } = parseAndMigrateGimerraDocument(rawText);
   return {
     data,
-    fileName: handle.name || file.name || 'gimme-data.json',
+    fileName: handle.name || file.name || 'gimerra-data.json',
     snapshot: createDiskSnapshot(file, rawText),
     migratedFrom,
     warnings,
@@ -925,7 +946,7 @@ export async function readFromFileHandle(handle: FsaFileHandle): Promise<{
 
 export async function writeToFileHandle(
   handle: FsaFileHandle,
-  data: GimmeDataFile,
+  data: GimerraDataFile,
   options: WriteToFileOptions = {}
 ): Promise<DiskSnapshot> {
   if (typeof handle.queryPermission === 'function') {
@@ -950,13 +971,13 @@ export async function writeToFileHandle(
 
       if (changed) {
         throw new ExternalFileConflictError({
-          fileName: handle.name || currentFile.name || 'gimme-data.json',
+          fileName: handle.name || currentFile.name || 'gimerra-data.json',
           detectedAt: new Date().toISOString(),
           externalModified: currentSnapshot.lastModified,
           externalSize: currentSnapshot.size,
           externalRawText: currentRaw,
           message:
-            'This JSON file was modified outside Gimme. Reload from disk or overwrite to resolve the conflict.',
+            'This JSON file was modified outside Gimerra. Reload from disk or overwrite to resolve the conflict.',
         });
       }
     } catch (err) {
@@ -1006,9 +1027,9 @@ export async function writeToFileHandle(
 }
 
 export async function createNewJsonFile(
-  initialData: GimmeDataFile = createEmptyDataFile()
+  initialData: GimerraDataFile = createEmptyDataFile()
 ): Promise<OpenedJsonResult | null> {
-  const fresh: GimmeDataFile = {
+  const fresh: GimerraDataFile = {
     ...initialData,
     exportedAt: new Date().toISOString(),
   };
@@ -1018,13 +1039,13 @@ export async function createNewJsonFile(
     const win = getFsaWindow();
     try {
       const handle = await win.showSaveFilePicker!({
-        suggestedName: 'gimme-data.json',
+        suggestedName: 'gimerra-data.json',
         types: JSON_PICKER_TYPES,
       });
       const snapshot = await writeToFileHandle(handle, fresh, { forceOverwrite: true });
       return {
         data: fresh,
-        fileName: handle.name || 'gimme-data.json',
+        fileName: handle.name || 'gimerra-data.json',
         handle,
         snapshot,
         migratedFrom: null,
@@ -1039,7 +1060,7 @@ export async function createNewJsonFile(
 
   return {
     data: fresh,
-    fileName: 'gimme-data.json',
+    fileName: 'gimerra-data.json',
     handle: null,
     snapshot: null,
     migratedFrom: null,
@@ -1048,7 +1069,7 @@ export async function createNewJsonFile(
   };
 }
 
-export function downloadRawRecoveryFile(rawText: string, fileName = 'gimme-recovery.json'): void {
+export function downloadRawRecoveryFile(rawText: string, fileName = 'gimerra-recovery.json'): void {
   const blob = new Blob([rawText], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -1061,17 +1082,17 @@ export function downloadRawRecoveryFile(rawText: string, fileName = 'gimme-recov
 }
 
 export function downloadBackupJson(
-  data: GimmeDataFile,
-  fileName = 'gimme-data.json'
+  data: GimerraDataFile,
+  fileName = 'gimerra-data.json'
 ): void {
-  const payload: GimmeDataFile = {
+  const payload: GimerraDataFile = {
     ...data,
     exportedAt: new Date().toISOString(),
   };
   downloadRawRecoveryFile(`${JSON.stringify(payload, null, 2)}\n`, fileName);
 }
 
-export function createExampleDataFile(): GimmeDataFile {
+export function createExampleDataFile(): GimerraDataFile {
   return {
     schemaVersion: 1,
     exportedAt: new Date().toISOString(),

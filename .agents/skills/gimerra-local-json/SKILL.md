@@ -1,9 +1,9 @@
 ---
-name: gimme-local-json
-description: Governs local-first JSON persistence, File System Access API auto-saving, IDR default display-only currency formatting, and the Eye hide-price privacy toggle in Gimme.
+name: gimerra-local-json
+description: Governs local-first JSON persistence, File System Access API auto-saving, IDR default display-only currency formatting, and the Eye hide-price privacy toggle in Gimerra.
 ---
 
-# Gimme Local JSON & Privacy
+# Gimerra Local JSON & Privacy
 
 ## Persistence Rules
 - Primary mode: Browser File System Access API (`showOpenFilePicker` / `showSaveFilePicker`) with serialized latest-wins writes, permission checks, and external-file conflict detection (`DiskSaveCoordinator`).
@@ -13,9 +13,9 @@ description: Governs local-first JSON persistence, File System Access API auto-s
   - `saving` (`Saving...`, `bg-tier-s`)
   - `unsaved` (`Unsaved`, `bg-tier-d`)
   - `conflict` (`Conflict`, `bg-coral`)
-- Fallback mode (Safari/Firefox/after reload): Durable `localStorage` working copy (`gimme:draftData` + `gimme:draftMeta` + `gimme:draftFileName`) with one-click `Download backup JSON` and `Open gimme-data.json`.
-- Recovery & Isolation: All Gimme keys MUST use the `gimme:` prefix. Never call `localStorage.clear()` or mutate sibling-app keys (such as FINANS). Corrupted JSON and unsupported future schemas are preserved verbatim in `gimme:recoveryBackup` instead of silently discarded.
-- Asset recovery retries at most once via `sessionStorage` (`gimme:assetReloadAttempted`) and only auto-reloads when pending changes are durably recoverable.
+- Fallback mode (Safari/Firefox/after reload): Durable `localStorage` working copy (`gimerra:draftData` + `gimerra:draftMeta` + `gimerra:draftFileName`) with one-click `Download backup JSON` and `Open gimerra-data.json`.
+- Recovery & Isolation: All Gimerra keys MUST use the `gimerra:` prefix (with one-time silent fallback migration from legacy `gimme:*` keys on startup). Never call `localStorage.clear()` or mutate sibling-app keys (such as FINANS). Corrupted JSON and unsupported future schemas are preserved verbatim in `gimerra:recoveryBackup` instead of silently discarded.
+- Asset recovery retries at most once via `sessionStorage` (`gimerra:assetReloadAttempted`) and only auto-reloads when pending changes are durably recoverable.
 - Never transmit user library data to any server.
 
 ## Currency Rules (`IDR` Default)

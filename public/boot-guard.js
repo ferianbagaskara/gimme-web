@@ -1,9 +1,13 @@
 (function () {
-  var PREFIX = 'gimme:';
-  var RELOAD_FLAG = 'gimme:assetReloadAttempted';
-  var DRAFT_KEY = 'gimme:draftData';
-  var RECOVERY_KEY = 'gimme:recoveryBackup';
-  var THEME_KEY = 'gimme:theme';
+  var PREFIX = 'gimerra:';
+  var LEGACY_PREFIX = 'gimme:';
+  var RELOAD_FLAG = 'gimerra:assetReloadAttempted';
+  var DRAFT_KEY = 'gimerra:draftData';
+  var LEGACY_DRAFT_KEY = 'gimme:draftData';
+  var RECOVERY_KEY = 'gimerra:recoveryBackup';
+  var LEGACY_RECOVERY_KEY = 'gimme:recoveryBackup';
+  var THEME_KEY = 'gimerra:theme';
+  var LEGACY_THEME_KEY = 'gimme:theme';
   var BOOT_TIMEOUT_MS = 8000;
 
   var mounted = false;
@@ -49,7 +53,7 @@
   }
 
   // Hydrate validated theme before React mounts (CSP-safe external script).
-  var savedTheme = safeGet(getLocal, THEME_KEY);
+  var savedTheme = safeGet(getLocal, THEME_KEY) || safeGet(getLocal, LEGACY_THEME_KEY);
   if (savedTheme === 'dark') {
     document.documentElement.classList.add('dark');
   } else if (savedTheme === 'light') {
@@ -93,14 +97,18 @@
   }
 
   function downloadLocalDraft() {
-    var raw = safeGet(getLocal, RECOVERY_KEY) || safeGet(getLocal, DRAFT_KEY);
+    var raw =
+      safeGet(getLocal, RECOVERY_KEY) ||
+      safeGet(getLocal, DRAFT_KEY) ||
+      safeGet(getLocal, LEGACY_RECOVERY_KEY) ||
+      safeGet(getLocal, LEGACY_DRAFT_KEY);
     if (!raw) return;
     try {
       var blob = new Blob([raw], { type: 'application/json' });
       var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
       a.href = url;
-      a.download = 'gimme-recovery-draft.json';
+      a.download = 'gimerra-recovery-draft.json';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -110,14 +118,14 @@
     }
   }
 
-  function resetGimmeKeysOnly() {
+  function resetGimerraKeysOnly() {
     try {
       var s = getLocal();
       if (s) {
         var toRemove = [];
         for (var i = 0; i < s.length; i += 1) {
           var key = s.key(i);
-          if (key && key.indexOf(PREFIX) === 0) {
+          if (key && (key.indexOf(PREFIX) === 0 || key.indexOf(LEGACY_PREFIX) === 0)) {
             toRemove.push(key);
           }
         }
@@ -132,6 +140,7 @@
       var sess = getSession();
       if (sess) {
         sess.removeItem(RELOAD_FLAG);
+        sess.removeItem('gimme:assetReloadAttempted');
       }
     } catch (_err) {
       // Ignore sessionStorage errors.
@@ -164,7 +173,12 @@
     var muted = isDark ? '#9CA3AF' : '#6B7280';
     var subtle = isDark ? '#222731' : '#EEF0F3';
 
-    var hasDraft = Boolean(safeGet(getLocal, RECOVERY_KEY) || safeGet(getLocal, DRAFT_KEY));
+    var hasDraft = Boolean(
+      safeGet(getLocal, RECOVERY_KEY) ||
+        safeGet(getLocal, DRAFT_KEY) ||
+        safeGet(getLocal, LEGACY_RECOVERY_KEY) ||
+        safeGet(getLocal, LEGACY_DRAFT_KEY)
+    );
 
     while (root.firstChild) {
       root.removeChild(root.firstChild);
@@ -189,7 +203,7 @@
       ';padding:28px;box-sizing:border-box;';
 
     var title = document.createElement('h1');
-    title.textContent = 'Gimme could not start';
+    title.textContent = 'Gimerra could not start';
     title.style.cssText = 'margin:0;font-size:20px;font-weight:700;letter-spacing:-0.01em;';
     card.appendChild(title);
 
@@ -216,7 +230,7 @@
     if (hasDraft) {
       var dlBtn = document.createElement('button');
       dlBtn.type = 'button';
-      dlBtn.textContent = 'Download local Gimme draft';
+      dlBtn.textContent = 'Download local Gimerra draft';
       dlBtn.style.cssText =
         'width:100%;padding:11px 18px;border-radius:9999px;border:1px solid ' +
         border +
@@ -231,7 +245,7 @@
 
     var resetBtn = document.createElement('button');
     resetBtn.type = 'button';
-    resetBtn.textContent = 'Reset Gimme local data only';
+    resetBtn.textContent = 'Reset Gimerra local data only';
     resetBtn.style.cssText =
       'width:100%;padding:11px 18px;border-radius:9999px;border:1px solid ' +
       border +
@@ -240,10 +254,10 @@
       ';font-size:13px;font-weight:500;cursor:pointer;';
     resetBtn.addEventListener('click', function () {
       var confirmed = window.confirm(
-        'This deletes only Gimme browser data (gimme:*). Other apps on this site such as FINANS will not be affected. Continue?'
+        'This deletes only Gimerra browser data (gimerra:* and legacy gimme:*). Other apps on this site such as FINANS will not be affected. Continue?'
       );
       if (confirmed) {
-        resetGimmeKeysOnly();
+        resetGimerraKeysOnly();
       }
     });
     actions.appendChild(resetBtn);
@@ -262,7 +276,7 @@
   var bootTimer = window.setTimeout(function () {
     if (!mounted) {
       renderFallback(
-        'Gimme took too long to initialize. A stale deployment cache or browser extension may be blocking startup.'
+        'Gimerra took too long to initialize. A stale deployment cache or browser extension may be blocking startup.'
       );
     }
   }, BOOT_TIMEOUT_MS);
@@ -290,11 +304,11 @@
       event.preventDefault();
     }
     if (!tryReloadOnce()) {
-      renderFallback('A newer version of Gimme could not be loaded automatically.');
+      renderFallback('A newer version of Gimerra could not be loaded automatically.');
     }
   });
 
-  window.__GIMME_BOOT__ = {
+  window.__GIMERRA_BOOT__ = {
     markMounted: function () {
       mounted = true;
       window.clearTimeout(bootTimer);
@@ -304,7 +318,7 @@
         canSafeReloadFn = fn;
       }
     },
-    resetGimmeKeysOnly: resetGimmeKeysOnly,
+    resetGimerraKeysOnly: resetGimerraKeysOnly,
     renderFallback: renderFallback,
   };
 })();

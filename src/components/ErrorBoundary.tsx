@@ -68,7 +68,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   private handleDownloadDraft = (): void => {
     const raw = getPreservedDraftRaw();
     if (!raw) return;
-    downloadRawRecoveryFile(raw, 'gimme-recovery-draft.json');
+    downloadRawRecoveryFile(raw, 'gimerra-recovery-draft.json');
   };
 
   render(): ReactNode {

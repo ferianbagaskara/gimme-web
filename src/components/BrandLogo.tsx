@@ -21,10 +21,9 @@ export function BrandLogo() {
         <rect x="11" y="18" width="18" height="6" rx="2" className="fill-surface" />
         <circle cx="44" cy="21" r="8" fill="#FF8A4C" />
       </svg>
-      <div className="leading-tight">
-        <div className="text-[15px] font-bold tracking-tight text-ink">Gimme</div>
-        <div className="text-[11px] font-medium text-muted">Game of Me</div>
-      </div>
+      <span className="text-[17px] font-bold leading-none tracking-tight text-ink">
+        Gimerra
+      </span>
     </div>
   );
 }

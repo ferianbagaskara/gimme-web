@@ -1,9 +1,10 @@
-# AGENTS.md — Gimme Workspace Rules
+# AGENTS.md — Gimerra Workspace Rules
 
 ## Project Stack
 - **Framework:** Vite + React 19 + TypeScript (strict) + Tailwind CSS v4 (`@tailwindcss/vite`, CSS-first `@theme` in `src/styles/index.css`).
 - **Icons & Fonts:** `lucide-react`, `@fontsource/plus-jakarta-sans`.
-- **Architecture:** 100% client-side, local-first JSON (`gimme-data.json`). Zero backend, zero external API calls, zero telemetry.
+- **Architecture:** 100% client-side, local-first JSON (`gimerra-data.json`). Zero backend, zero external API calls, zero telemetry.
+- **Core Symbols:** `GimerraDataFile`, `GimerraVocabularies`, `useGimerraStore` (`src/hooks/useGimerraStore.ts`).
 
 ## Always-On Invariants
 1. **Default Currency:** `IDR` (`Rp`), display-only formatting. Never convert or mutate `boughtPrice` numbers when switching currency.
@@ -13,9 +14,9 @@
 5. **Strict CSP:** No inline `<script>` tags in `index.html`. Hydrate `.dark` class in `src/main.tsx` before React mounts.
 
 ## Antigravity Skills Map (`.agents/skills/`)
-- `gimme-orchestrator` — Multi-file feature planning, phase gating, and parallel subagent file-ownership locks.
+- `gimerra-orchestrator` — Multi-file feature planning, phase gating, and parallel subagent file-ownership locks.
 - `ui-unslop` — Soft Modern Consumer UI/UX anti-slop rubric + `scripts/check-slop.mjs`.
-- `gimme-local-json` — File System Access API auto-save, backup download, IDR currency display, and Eye privacy mask.
-- `gimme-llm-sync` — Strict BYO-LLM prompt builder, diff/validation engine + `scripts/validate-gimme-json.mjs`.
-- `gimme-i18n` — `English` & `Indonesia` UI localization while keeping JSON enums canonical.
-- `gimme-verify` — Final Definition-of-Done checklist (typecheck, slop check, JSON check, build, responsive QA).
+- `gimerra-local-json` — File System Access API auto-save, backup download, IDR currency display, and Eye privacy mask.
+- `gimerra-llm-sync` — Strict BYO-LLM prompt builder, diff/validation engine + `scripts/validate-gimerra-json.mjs`.
+- `gimerra-i18n` — `English` & `Indonesia` UI localization while keeping JSON enums canonical.
+- `gimerra-verify` — Final Definition-of-Done checklist (typecheck, slop check, JSON check, build, responsive QA).

@@ -14,9 +14,9 @@ const VALID_PRIORITY = new Set([
   'C — Low Priority', 'D — Optional', 'N/A — Software',
 ]);
 
-const target = process.argv[2] || 'example-gimme-data.json';
+const target = process.argv[2] || 'example-gimerra-data.json';
 if (!fs.existsSync(target)) {
-  console.error(`[GIMME-JSON] File not found: ${target}`);
+  console.error(`[GIMERRA-JSON] File not found: ${target}`);
   process.exit(1);
 }
 
@@ -48,8 +48,8 @@ for (const [i, g] of (data.games || []).entries()) {
 }
 
 if (errors.length > 0) {
-  console.error('[GIMME-JSON] Validation failed:');
+  console.error('[GIMERRA-JSON] Validation failed:');
   errors.forEach((e) => console.error(`  - ${e}`));
   process.exit(1);
 }
-console.log(`[GIMME-JSON] Valid! Checked ${data.games.length} entries in ${target}.`);
+console.log(`[GIMERRA-JSON] Valid! Checked ${data.games.length} entries in ${target}.`);

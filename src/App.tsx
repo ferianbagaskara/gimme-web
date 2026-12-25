@@ -26,7 +26,7 @@ import { InsightsView } from './components/views/InsightsView';
 import { LibraryView } from './components/views/LibraryView';
 import { OverviewView } from './components/views/OverviewView';
 import { WelcomeScreen } from './components/WelcomeScreen';
-import { useGimmeStore } from './hooks/useGimmeStore';
+import { useGimerraStore } from './hooks/useGimerraStore';
 import { CURRENCY_META } from './lib/defaults';
 import { getStrings } from './lib/i18n';
 import type { CurrencyCode, GameEntry, NavTab, SaveStatus } from './types/game';
@@ -88,7 +88,7 @@ export function App() {
     addVocabularyItem,
     renameVocabularyItem,
     removeVocabularyItem,
-  } = useGimmeStore();
+  } = useGimerraStore();
 
   const t = getStrings(language);
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
@@ -266,13 +266,13 @@ export function App() {
           <>
             <div>
               <label
-                htmlFor="gimme-currency-select"
+                htmlFor="gimerra-currency-select"
                 className="mb-1.5 block text-xs font-medium text-muted"
               >
                 {t.currency}
               </label>
               <select
-                id="gimme-currency-select"
+                id="gimerra-currency-select"
                 value={data.settings.currency}
                 onChange={(event) => setCurrency(event.target.value as CurrencyCode)}
                 className="w-full rounded-xl border border-hairline bg-surface px-3 py-2 text-sm font-medium text-ink focus:border-ink focus:outline-none"

@@ -17,16 +17,16 @@ import { computeAiSyncDiff, type AiSyncDiffReport } from '../../lib/aiSync/diffE
 import { buildLlmSyncPrompt } from '../../lib/aiSync/promptBuilder';
 import { needsAiFill } from '../../lib/defaults';
 import { getStrings } from '../../lib/i18n';
-import type { GimmeDataFile, Language } from '../../types/game';
+import type { GimerraDataFile, Language } from '../../types/game';
 import { PriorityBadge } from '../TierBadge';
 
 export interface AiSyncModalProps {
   open: boolean;
-  data: GimmeDataFile;
+  data: GimerraDataFile;
   lang: Language;
   onClose: () => void;
   onDownloadJson: () => void;
-  onApplyData: (nextData: GimmeDataFile) => void;
+  onApplyData: (nextData: GimerraDataFile) => void;
 }
 
 type SyncStep = 1 | 2;

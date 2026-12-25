@@ -1,6 +1,6 @@
-# DESIGN.md — Gimme (Game of Me) Visual System
+# DESIGN.md — Gimerra Visual System
 
-Gimme shares the **Soft Modern Consumer (Anti-Slop)** studio language with FINANS while establishing its own gaming identity through a Coral-Tangerine primary CTA and high-contrast tier pills.
+Gimerra shares the **Soft Modern Consumer (Anti-Slop)** studio language with FINANS while establishing its own gaming identity through a Coral-Tangerine primary CTA and high-contrast tier pills.
 
 ## 1. Visual Ratio (90 / 8 / 2)
 - **90% Neutrals:** Cool off-white canvas (`#F6F7F9`) + pure white surfaces (`#FFFFFF`) in Light Mode; deep obsidian canvas (`#0F1115`) + elevated charcoal (`#171A21`) in Dark Mode, separated strictly by `1px` hairline borders.
@@ -12,7 +12,7 @@ Gimme shares the **Soft Modern Consumer (Anti-Slop)** studio language with FINAN
 - NO background gradients, neon dark-mode glows, or pastel-flooded card backgrounds.
 - NO white text on bright fills (`#FF8A4C`, `#FDE047`, `#34D399`, `#38BDF8`, `#D6C2AE`, `#FDA4AF`) — ALWAYS use `#111111` ink in both Light and Dark Mode.
 - NO emojis as UI icons — use `lucide-react` exclusively (`strokeWidth={1.75}`).
-- NO game cover art — Gimme is 100% typography + semantic badges.
+- NO game cover art — Gimerra is 100% typography + semantic badges.
 
 ## 3. Tier Badge & Status Mapping
 | Tier / State | Background | Ink |

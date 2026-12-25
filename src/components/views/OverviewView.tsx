@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { ArrowRight, Play } from 'lucide-react';
-import type { GamePatch } from '../../hooks/useGimmeStore';
+import type { GamePatch } from '../../hooks/useGimerraStore';
 import { formatPrice, needsAiFill } from '../../lib/defaults';
 import { getBacklogStatusLabel, getStrings } from '../../lib/i18n';
 import type { BacklogStatus, CurrencyCode, GameEntry, Language } from '../../types/game';

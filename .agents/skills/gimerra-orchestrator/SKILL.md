@@ -1,9 +1,9 @@
 ---
-name: gimme-orchestrator
-description: Coordinates multi-file feature implementation and parallel subagents in Google Antigravity Manager View for Gimme. Use for full-page builds, modals, or multi-module refactors; skip for single-line fixes or minor copy edits.
+name: gimerra-orchestrator
+description: Coordinates multi-file feature implementation and parallel subagents in Google Antigravity Manager View for Gimerra. Use for full-page builds, modals, or multi-module refactors; skip for single-line fixes or minor copy edits.
 ---
 
-# Gimme Orchestrator
+# Gimerra Orchestrator
 
 Follow this strict 4-phase pipeline to keep parallel work conflict-free and token-efficient.
 
@@ -15,7 +15,7 @@ Before spawning parallel subagents, lock shared contracts in a single pass:
 
 ## Phase 2: Parallel Build (Disjoint File Ownership)
 Assign each subagent strictly non-overlapping file paths:
-- **Agent A (Data & Persistence):** `src/lib/storage/`, `src/hooks/useGimmeStore.ts`
+- **Agent A (Data & Persistence):** `src/lib/storage/`, `src/hooks/useGimerraStore.ts`
 - **Agent B (AI Sync Engine & Modal):** `src/lib/aiSync/`, `src/components/modals/AiSyncModal.tsx`
 - **Agent C (Overview & Insights Views):** `src/components/views/OverviewView.tsx`, `src/components/views/InsightsView.tsx`
 - **Agent D (Library View & Game Form Modal):** `src/components/views/LibraryView.tsx`, `src/components/modals/GameFormModal.tsx`
@@ -29,4 +29,4 @@ Run automated gates:
 3. `npm run typecheck`
 
 ## Phase 4: Integration & Verify
-Wire routes/modals in `src/App.tsx`, invoke `gimme-verify`, and confirm `npm run build` passes cleanly.
+Wire routes/modals in `src/App.tsx`, invoke `gimerra-verify`, and confirm `npm run build` passes cleanly.

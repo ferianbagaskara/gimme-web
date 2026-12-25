@@ -1,11 +1,11 @@
-import type { GimmeDataFile } from '../../types/game';
+import type { GimerraDataFile } from '../../types/game';
 
-export function buildLlmSyncPrompt(data: GimmeDataFile, includeJson = false): string {
+export function buildLlmSyncPrompt(data: GimerraDataFile, includeJson = false): string {
   const experiences = data.vocabularies.experiences.join(', ');
   const categories = data.vocabularies.categories.join(', ');
 
   const prompt = [
-    'You are curating my personal game library JSON for Gimme (Game of Me).',
+    'You are curating my personal game library JSON for Gimerra.',
     '',
     'TASK:',
     '1. Study my rated games (myRating) to understand my personal gaming taste.',

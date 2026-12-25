@@ -273,15 +273,15 @@ export const TRANSLATIONS: Record<Language, I18nStrings> = {
 
     welcomeTitle: 'Your local-first game library',
     welcomeSubtitle:
-      'Open an existing gimme-data.json file, start a fresh library, or explore with sample data. Everything stays on your device.',
-    openFile: 'Open gimme-data.json',
+      'Open an existing gimerra-data.json file, start a fresh library, or explore with sample data. Everything stays on your device.',
+    openFile: 'Open gimerra-data.json',
     createNewFile: 'Create new file',
     loadExample: 'Load example library',
     localFirstNote: 'Zero backend, zero telemetry. Your JSON file is your database.',
     fsaSupportedNote: 'Direct disk auto-save is supported in this browser.',
     fallbackStorageNote:
       'Your browser will use localStorage drafts with JSON download and upload.',
-    invalidFileError: 'Could not read that JSON file. Check that it matches the Gimme v1 format.',
+    invalidFileError: 'Could not read that JSON file. Check that it matches the Gimerra v1 format.',
 
     vocabTitle: 'Vocabulary Manager',
     vocabSubtitle: 'Manage tags available for stores, experiences, and categories.',
@@ -428,21 +428,21 @@ export const TRANSLATIONS: Record<Language, I18nStrings> = {
 
     storageBlockedTitle: 'Browser storage is blocked',
     storageBlockedDesc:
-      'Gimme cannot read or write localStorage in this session. You can still open a JSON file, work in memory, and download backups before closing.',
+      'Gimerra cannot read or write localStorage in this session. You can still open a JSON file, work in memory, and download backups before closing.',
     recoveryTitle: 'Preserved recovery document',
     recoveryCorruptedDesc:
-      'Your stored Gimme draft contains invalid JSON syntax. It has been preserved intact so you can export or inspect it before discarding.',
+      'Your stored Gimerra draft contains invalid JSON syntax. It has been preserved intact so you can export or inspect it before discarding.',
     recoveryVersionDesc:
-      'Your stored Gimme draft uses an unsupported newer schema version. It has been preserved intact and was not overwritten.',
+      'Your stored Gimerra draft uses an unsupported newer schema version. It has been preserved intact and was not overwritten.',
     recoverySchemaDesc:
-      'Your stored Gimme draft does not match the expected schema. It has been preserved intact for export or inspection.',
+      'Your stored Gimerra draft does not match the expected schema. It has been preserved intact for export or inspection.',
     downloadRawData: 'Download raw JSON',
     copyRawData: 'Copy raw JSON',
     discardDraft: 'Discard preserved draft',
     confirmDiscardDraft: 'Confirm discard',
     conflictTitle: 'External file conflict detected',
     conflictDesc:
-      'The JSON file on disk changed outside Gimme. Your local edits are safe in memory/draft. Choose whether to reload from disk or overwrite it.',
+      'The JSON file on disk changed outside Gimerra. Your local edits are safe in memory/draft. Choose whether to reload from disk or overwrite it.',
     keepMineOverwrite: 'Overwrite with my copy',
     reloadFromDisk: 'Reload from disk',
     downloadMyCopy: 'Download my copy',
@@ -464,7 +464,7 @@ export const TRANSLATIONS: Record<Language, I18nStrings> = {
     safeCloseConflictDesc:
       'This file has an unresolved external conflict. Download your copy before closing or switching so you do not lose edits.',
     discardAndContinue: 'Discard & continue',
-    errorBoundaryTitle: 'Something went wrong in Gimme',
+    errorBoundaryTitle: 'Something went wrong in Gimerra',
     errorBoundaryDesc:
       'An unexpected error interrupted rendering. Your local draft and disk JSON file were not deleted.',
     tryAgain: 'Try again',
@@ -508,15 +508,15 @@ export const TRANSLATIONS: Record<Language, I18nStrings> = {
 
     welcomeTitle: 'Pustaka game lokal Anda',
     welcomeSubtitle:
-      'Buka file gimme-data.json yang ada, buat pustaka baru, atau coba data contoh. Semua data tetap tersimpan di perangkat Anda.',
-    openFile: 'Buka gimme-data.json',
+      'Buka file gimerra-data.json yang ada, buat pustaka baru, atau coba data contoh. Semua data tetap tersimpan di perangkat Anda.',
+    openFile: 'Buka gimerra-data.json',
     createNewFile: 'Buat file baru',
     loadExample: 'Muat pustaka contoh',
     localFirstNote: 'Tanpa server, tanpa telemetri. File JSON adalah database Anda.',
     fsaSupportedNote: 'Simpan otomatis langsung ke disk didukung di browser ini.',
     fallbackStorageNote:
       'Browser ini memakai draf localStorage dengan unduh dan unggah JSON.',
-    invalidFileError: 'Gagal membaca file JSON. Pastikan formatnya sesuai Gimme v1.',
+    invalidFileError: 'Gagal membaca file JSON. Pastikan formatnya sesuai Gimerra v1.',
 
     vocabTitle: 'Kelola Kosakata',
     vocabSubtitle: 'Atur label untuk toko, pengalaman bermain, dan kategori.',
@@ -663,21 +663,21 @@ export const TRANSLATIONS: Record<Language, I18nStrings> = {
 
     storageBlockedTitle: 'Penyimpanan browser diblokir',
     storageBlockedDesc:
-      'Gimme tidak dapat membaca atau menulis localStorage di sesi ini. Anda tetap bisa membuka file JSON, mengedit di memori, dan mengunduh cadangan sebelum menutup.',
+      'Gimerra tidak dapat membaca atau menulis localStorage di sesi ini. Anda tetap bisa membuka file JSON, mengedit di memori, dan mengunduh cadangan sebelum menutup.',
     recoveryTitle: 'Dokumen pemulihan disimpan',
     recoveryCorruptedDesc:
-      'Draf Gimme tersimpan memiliki sintaks JSON tidak valid. Data asli disimpan utuh agar bisa Anda ekspor atau periksa sebelum dibuang.',
+      'Draf Gimerra tersimpan memiliki sintaks JSON tidak valid. Data asli disimpan utuh agar bisa Anda ekspor atau periksa sebelum dibuang.',
     recoveryVersionDesc:
-      'Draf Gimme tersimpan memakai versi skema lebih baru yang belum didukung. Data asli disimpan utuh dan tidak ditimpa.',
+      'Draf Gimerra tersimpan memakai versi skema lebih baru yang belum didukung. Data asli disimpan utuh dan tidak ditimpa.',
     recoverySchemaDesc:
-      'Draf Gimme tersimpan tidak sesuai skema yang diharapkan. Data asli disimpan utuh untuk diekspor atau diperiksa.',
+      'Draf Gimerra tersimpan tidak sesuai skema yang diharapkan. Data asli disimpan utuh untuk diekspor atau diperiksa.',
     downloadRawData: 'Unduh JSON mentah',
     copyRawData: 'Salin JSON mentah',
     discardDraft: 'Buang draf tersimpan',
     confirmDiscardDraft: 'Konfirmasi buang',
     conflictTitle: 'Konflik file eksternal terdeteksi',
     conflictDesc:
-      'File JSON di disk berubah di luar Gimme. Perubahan lokal Anda tetap aman. Pilih muat ulang dari disk atau timpa dengan versi Anda.',
+      'File JSON di disk berubah di luar Gimerra. Perubahan lokal Anda tetap aman. Pilih muat ulang dari disk atau timpa dengan versi Anda.',
     keepMineOverwrite: 'Timpa dengan versi saya',
     reloadFromDisk: 'Muat ulang dari disk',
     downloadMyCopy: 'Unduh versi saya',
@@ -699,7 +699,7 @@ export const TRANSLATIONS: Record<Language, I18nStrings> = {
     safeCloseConflictDesc:
       'File ini memiliki konflik eksternal yang belum diselesaikan. Unduh versi Anda sebelum menutup atau berpindah.',
     discardAndContinue: 'Buang & lanjutkan',
-    errorBoundaryTitle: 'Terjadi masalah di Gimme',
+    errorBoundaryTitle: 'Terjadi masalah di Gimerra',
     errorBoundaryDesc:
       'Kesalahan tak terduga menghentikan tampilan. Draf lokal dan file JSON disk Anda tidak dihapus.',
     tryAgain: 'Coba lagi',

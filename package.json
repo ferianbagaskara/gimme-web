@@ -1,5 +1,5 @@
 {
-  "name": "gimme",
+  "name": "gimerra",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check:slop": "node .agents/skills/ui-unslop/scripts/check-slop.mjs",
-    "check:json": "node .agents/skills/gimme-llm-sync/scripts/validate-gimme-json.mjs example-gimme-data.json"
+    "check:json": "node .agents/skills/gimerra-llm-sync/scripts/validate-gimerra-json.mjs example-gimerra-data.json"
   },
   "dependencies": {
     "@fontsource/plus-jakarta-sans": "^5.1.1",

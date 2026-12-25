@@ -29,7 +29,7 @@ import type {
   DraftMeta,
   ExternalConflictState,
   GameEntry,
-  GimmeDataFile,
+  GimerraDataFile,
   Language,
   PreservedDocument,
   SaveStatus,
@@ -75,7 +75,7 @@ interface InitialHydrationState {
   draft: LoadWorkingCopyResult;
 }
 
-export function useGimmeStore() {
+export function useGimerraStore() {
   const hydrationRef = useRef<InitialHydrationState | null>(null);
   if (hydrationRef.current === null) {
     hydrationRef.current = {
@@ -86,9 +86,9 @@ export function useGimmeStore() {
   const initial = hydrationRef.current;
   const loadedDraft = initial.draft.kind === 'loaded' ? initial.draft : null;
 
-  const [data, setData] = useState<GimmeDataFile | null>(() => loadedDraft?.data ?? null);
+  const [data, setData] = useState<GimerraDataFile | null>(() => loadedDraft?.data ?? null);
   const [fileName, setFileName] = useState<string>(
-    () => loadedDraft?.fileName ?? 'gimme-data.json'
+    () => loadedDraft?.fileName ?? 'gimerra-data.json'
   );
   const [saveStatus, setSaveStatus] = useState<SaveStatus>(() => {
     if (!loadedDraft) return 'saved';
@@ -133,7 +133,7 @@ export function useGimmeStore() {
   const [language, setLanguageState] = useState<Language>(() => initial.prefs.language);
 
   const fileHandleRef = useRef<FsaFileHandle | null>(null);
-  const dataRef = useRef<GimmeDataFile | null>(data);
+  const dataRef = useRef<GimerraDataFile | null>(data);
   const fileNameRef = useRef<string>(fileName);
   const saveStatusRef = useRef<SaveStatus>(saveStatus);
   const draftPersistedRef = useRef<boolean>(draftPersisted);
@@ -241,7 +241,7 @@ export function useGimmeStore() {
   }, []);
 
   useEffect(() => {
-    window.__GIMME_BOOT__?.setCanSafeReload(canSafeReload);
+    window.__GIMERRA_BOOT__?.setCanSafeReload(canSafeReload);
     const cleanup = installAssetRecoveryListeners({
       canSafeReload,
       onFallbackRequired: (_reason, detail) => {
@@ -270,8 +270,8 @@ export function useGimmeStore() {
   }, []);
 
   const persistData = useCallback(
-    (nextData: GimmeDataFile, nextFileName: string = fileNameRef.current) => {
-      const stamped: GimmeDataFile = {
+    (nextData: GimerraDataFile, nextFileName: string = fileNameRef.current) => {
+      const stamped: GimerraDataFile = {
         ...nextData,
         exportedAt: new Date().toISOString(),
       };
@@ -312,7 +312,7 @@ export function useGimmeStore() {
   );
 
   const updateCurrentData = useCallback(
-    (updater: (current: GimmeDataFile) => GimmeDataFile) => {
+    (updater: (current: GimerraDataFile) => GimerraDataFile) => {
       const current = dataRef.current;
       if (!current) return;
       const next = updater(current);
@@ -427,13 +427,13 @@ export function useGimmeStore() {
 
     const example = createExampleDataFile();
     dataRef.current = example;
-    fileNameRef.current = 'example-gimme-data.json';
+    fileNameRef.current = 'example-gimerra-data.json';
     setData(example);
-    setFileName('example-gimme-data.json');
+    setFileName('example-gimerra-data.json');
 
     const persistRes = saveWorkingCopy(
       example,
-      buildMeta('example-gimme-data.json', {
+      buildMeta('example-gimerra-data.json', {
         hasDiskTarget: false,
         hasUnsavedDiskChanges: false,
         snapshot: null,
@@ -515,7 +515,7 @@ export function useGimmeStore() {
     if (!recoveryDocument) return;
     downloadRawRecoveryFile(
       recoveryDocument.rawText,
-      recoveryDocument.fileName || 'gimme-recovery.json'
+      recoveryDocument.fileName || 'gimerra-recovery.json'
     );
   }, [recoveryDocument]);
 
@@ -550,9 +550,9 @@ export function useGimmeStore() {
     setHasFileHandle(false);
     hasFileHandleRef.current = false;
     dataRef.current = null;
-    fileNameRef.current = 'gimme-data.json';
+    fileNameRef.current = 'gimerra-data.json';
     setData(null);
-    setFileName('gimme-data.json');
+    setFileName('gimerra-data.json');
     setSaveStatus('saved');
     setConflictState(null);
     setPermissionLost(false);
@@ -562,12 +562,12 @@ export function useGimmeStore() {
     setDraftPersisted(false);
     draftPersistedRef.current = false;
     setStorageError(null);
-    // Scoped cleanup: only removes gimme:draft* keys, never touches non-Gimme origin data.
+    // Scoped cleanup: only removes gimerra:draft* and legacy gimme:draft* keys, never touches non-Gimerra origin data.
     clearWorkingCopy();
   }, []);
 
   const replaceData = useCallback(
-    (nextData: GimmeDataFile) => {
+    (nextData: GimerraDataFile) => {
       persistData({
         ...nextData,
         games: nextData.games.map(normalizeSoftwareEntry),

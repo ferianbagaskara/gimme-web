@@ -1,13 +1,13 @@
 ---
-name: gimme-llm-sync
-description: Protects the Bring-Your-Own-LLM JSON prompt builder, validation engine, and safe blank-only diff merge workflow in Gimme. Use whenever editing src/lib/aiSync/ or AiSyncModal.tsx.
+name: gimerra-llm-sync
+description: Protects the Bring-Your-Own-LLM JSON prompt builder, validation engine, and safe blank-only diff merge workflow in Gimerra. Use whenever editing src/lib/aiSync/ or AiSyncModal.tsx.
 ---
 
-# Gimme BYO-LLM Sync Contract
+# Gimerra BYO-LLM Sync Contract
 
 ## Automated Validator
 ```bash
-node .agents/skills/gimme-llm-sync/scripts/validate-gimme-json.mjs example-gimme-data.json
+node .agents/skills/gimerra-llm-sync/scripts/validate-gimerra-json.mjs example-gimerra-data.json
 ```
 
 ## Non-Negotiable Safety Rules

@@ -1,19 +1,30 @@
 import type { Language, ThemeMode } from '../../types/game';
 
-export const GIMME_STORAGE_PREFIX = 'gimme:';
+export const GIMERRA_STORAGE_PREFIX = 'gimerra:';
+export const LEGACY_GIMME_STORAGE_PREFIX = 'gimme:';
 
 export const STORAGE_KEYS = {
+  DRAFT_DATA: 'gimerra:draftData',
+  DRAFT_FILENAME: 'gimerra:draftFileName',
+  DRAFT_META: 'gimerra:draftMeta',
+  RECOVERY_BACKUP: 'gimerra:recoveryBackup',
+  THEME: 'gimerra:theme',
+  HIDE_PRICES: 'gimerra:hidePrices',
+  LANGUAGE: 'gimerra:lang',
+} as const;
+
+export const LEGACY_STORAGE_KEYS = {
   DRAFT_DATA: 'gimme:draftData',
   DRAFT_FILENAME: 'gimme:draftFileName',
   DRAFT_META: 'gimme:draftMeta',
   RECOVERY_BACKUP: 'gimme:recoveryBackup',
   THEME: 'gimme:theme',
   HIDE_PRICES: 'gimme:hidePrices',
-  LANGUAGE: 'gimme:language',
+  LANGUAGE: ['gimme:language', 'gimme:lang'] as const,
 } as const;
 
 export const SESSION_KEYS = {
-  ASSET_RELOAD_ATTEMPTED: 'gimme:assetReloadAttempted',
+  ASSET_RELOAD_ATTEMPTED: 'gimerra:assetReloadAttempted',
 } as const;
 
 export interface StorageReadResult {
@@ -102,6 +113,35 @@ export function safeGetLocalItem(key: string, storage?: Storage | null): Storage
   return safeGetItemFrom(storage === undefined ? getDefaultLocalStorage() : storage, key);
 }
 
+/**
+ * Reads `key` from localStorage, falling back once to legacy `gimme:*` key(s)
+ * and silently copying the first matching legacy value to `key`.
+ */
+export function readLocalItemWithLegacyFallback(
+  key: string,
+  legacyKeys: string | readonly string[],
+  storage?: Storage | null
+): StorageReadResult {
+  const current = safeGetLocalItem(key, storage);
+  if (!current.ok || current.value !== null) {
+    return current;
+  }
+
+  const candidates = typeof legacyKeys === 'string' ? [legacyKeys] : legacyKeys;
+  for (const legacyKey of candidates) {
+    const legacy = safeGetLocalItem(legacyKey, storage);
+    if (!legacy.ok) {
+      return legacy;
+    }
+    if (legacy.value !== null) {
+      safeSetLocalItem(key, legacy.value, storage);
+      return { ok: true, value: legacy.value };
+    }
+  }
+
+  return { ok: true, value: null };
+}
+
 export function safeSetLocalItem(
   key: string,
   value: string,
@@ -138,7 +178,7 @@ export function isLocalStorageAvailable(storage?: Storage | null): {
   if (!target) {
     return { available: false, error: 'Browser localStorage is unavailable or blocked.' };
   }
-  const probeKey = `${GIMME_STORAGE_PREFIX}__probe__`;
+  const probeKey = `${GIMERRA_STORAGE_PREFIX}__probe__`;
   try {
     target.setItem(probeKey, '1');
     target.removeItem(probeKey);
@@ -149,10 +189,10 @@ export function isLocalStorageAvailable(storage?: Storage | null): {
 }
 
 /**
- * Deletes ONLY Gimme-scoped keys (`gimme:*`). Never calls `storage.clear()`,
- * ensuring sibling apps on the same origin (such as FINANS) are untouched.
+ * Deletes ONLY Gimerra-scoped keys (`gimerra:*` and legacy `gimme:*`).
+ * Never calls `storage.clear()`, ensuring sibling apps on the same origin (such as FINANS) are untouched.
  */
-export function clearGimmeStorageOnly(storage?: Storage | null): {
+export function clearGimerraStorageOnly(storage?: Storage | null): {
   removedKeys: string[];
   error: string | null;
 } {
@@ -164,7 +204,10 @@ export function clearGimmeStorageOnly(storage?: Storage | null): {
     const keysToRemove: string[] = [];
     for (let i = 0; i < target.length; i += 1) {
       const key = target.key(i);
-      if (key && key.startsWith(GIMME_STORAGE_PREFIX)) {
+      if (
+        key &&
+        (key.startsWith(GIMERRA_STORAGE_PREFIX) || key.startsWith(LEGACY_GIMME_STORAGE_PREFIX))
+      ) {
         keysToRemove.push(key);
       }
     }
@@ -199,7 +242,11 @@ export function readValidatedPreferences(storage?: Storage | null): ValidatedPre
   let storageError: string | null = null;
   let storageBlocked = false;
 
-  const themeRes = safeGetLocalItem(STORAGE_KEYS.THEME, storage);
+  const themeRes = readLocalItemWithLegacyFallback(
+    STORAGE_KEYS.THEME,
+    LEGACY_STORAGE_KEYS.THEME,
+    storage
+  );
   if (!themeRes.ok) {
     storageBlocked = true;
     storageError = themeRes.error ?? 'Failed to read theme preference.';
@@ -210,7 +257,11 @@ export function readValidatedPreferences(storage?: Storage | null): ValidatedPre
     safeSetLocalItem(STORAGE_KEYS.THEME, 'light', storage);
   }
 
-  const langRes = safeGetLocalItem(STORAGE_KEYS.LANGUAGE, storage);
+  const langRes = readLocalItemWithLegacyFallback(
+    STORAGE_KEYS.LANGUAGE,
+    LEGACY_STORAGE_KEYS.LANGUAGE,
+    storage
+  );
   if (!langRes.ok) {
     storageBlocked = true;
     storageError = storageError ?? langRes.error ?? 'Failed to read language preference.';
@@ -221,7 +272,11 @@ export function readValidatedPreferences(storage?: Storage | null): ValidatedPre
     safeSetLocalItem(STORAGE_KEYS.LANGUAGE, 'en', storage);
   }
 
-  const hideRes = safeGetLocalItem(STORAGE_KEYS.HIDE_PRICES, storage);
+  const hideRes = readLocalItemWithLegacyFallback(
+    STORAGE_KEYS.HIDE_PRICES,
+    LEGACY_STORAGE_KEYS.HIDE_PRICES,
+    storage
+  );
   if (!hideRes.ok) {
     storageBlocked = true;
     storageError = storageError ?? hideRes.error ?? 'Failed to read privacy preference.';

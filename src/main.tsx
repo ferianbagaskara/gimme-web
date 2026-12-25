@@ -11,10 +11,10 @@ import { readValidatedPreferences } from './lib/storage/safeStorage';
 
 declare global {
   interface Window {
-    __GIMME_BOOT__?: {
+    __GIMERRA_BOOT__?: {
       markMounted: () => void;
       setCanSafeReload: (fn: () => boolean) => void;
-      resetGimmeKeysOnly: () => void;
+      resetGimerraKeysOnly: () => void;
       renderFallback: (reason?: string) => void;
     };
   }
@@ -37,4 +37,4 @@ createRoot(rootElement).render(
   </StrictMode>
 );
 
-window.__GIMME_BOOT__?.markMounted();
+window.__GIMERRA_BOOT__?.markMounted();

@@ -1,4 +1,4 @@
-import type { GameEntry, GimmeDataFile, PlayPriority } from '../../types/game';
+import type { GameEntry, GimerraDataFile, PlayPriority } from '../../types/game';
 
 const VALID_PRIORITIES = new Set<PlayPriority>([
   'S — Must Play',
@@ -37,8 +37,8 @@ export function stripJsonFences(raw: string): string {
   return match ? match[1].trim() : trimmed;
 }
 
-export function computeAiSyncDiff(current: GimmeDataFile, incomingRaw: string): AiSyncDiffReport {
-  const parsed = JSON.parse(stripJsonFences(incomingRaw)) as Partial<GimmeDataFile>;
+export function computeAiSyncDiff(current: GimerraDataFile, incomingRaw: string): AiSyncDiffReport {
+  const parsed = JSON.parse(stripJsonFences(incomingRaw)) as Partial<GimerraDataFile>;
   if (!parsed || !Array.isArray(parsed.games)) {
     throw new Error('Incoming JSON must contain a "games" array.');
   }

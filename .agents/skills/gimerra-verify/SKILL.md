@@ -1,9 +1,9 @@
 ---
-name: gimme-verify
-description: Final Definition-of-Done verification gate for Gimme before completing any feature or release. Runs typecheck, anti-slop scan, JSON validation, production build, and responsive UX checks.
+name: gimerra-verify
+description: Final Definition-of-Done verification gate for Gimerra before completing any feature or release. Runs typecheck, anti-slop scan, JSON validation, production build, and responsive UX checks.
 ---
 
-# Gimme Verification Gate
+# Gimerra Verification Gate
 
 Run all four commands and confirm zero errors:
 ```bash

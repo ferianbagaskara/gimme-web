@@ -1,11 +1,11 @@
-# PRD.md — Gimme (Game of Me)
+# PRD.md — Gimerra
 
 ## 1. Product Summary
-**Gimme** (*Game of Me*) is a local-first, zero-backend web application for tracking a personal video game library across any platform (Steam, EGS, PS Store, Nintendo Store, GOG, Xbox Store, etc.). Modeled on the FINANS local JSON architecture, all user data lives in a single portable `gimme-data.json` file.
+**Gimerra** is a local-first, zero-backend web application for tracking a personal video game library across any platform (Steam, EGS, PS Store, Nintendo Store, GOG, Xbox Store, etc.). Modeled on the FINANS local JSON architecture, all user data lives in a single portable `gimerra-data.json` file.
 
-Its signature workflow is the **Bring-Your-Own-LLM (BYO-LLM) Sync Loop**: users log minimal details manually (`Name`, `Backlog Status`, `My Rating`, `Bought Price`, `Game Store`), then export or copy a strict schema prompt + JSON to any LLM. The LLM studies the user's rated games and fills **only blank** `Play Priority`, `Gameplay Experience`, and `Category` fields. When re-imported, Gimme validates the JSON and displays a diff preview that automatically rejects any mutation to read-only fields.
+Its signature workflow is the **Bring-Your-Own-LLM (BYO-LLM) Sync Loop**: users log minimal details manually (`Name`, `Backlog Status`, `My Rating`, `Bought Price`, `Game Store`), then export or copy a strict schema prompt + JSON to any LLM. The LLM studies the user's rated games and fills **only blank** `Play Priority`, `Gameplay Experience`, and `Category` fields. When re-imported, Gimerra validates the JSON and displays a diff preview that automatically rejects any mutation to read-only fields.
 
-## 2. Data Model (`gimme-data.json`)
+## 2. Data Model (`gimerra-data.json`)
 - **Default Currency:** `IDR` (`Rp`), display-only symbol/formatting switcher (supports `IDR`, `USD`, `JPY`, `EUR`, `GBP`). Switching currency never modifies stored numeric values.
 - **Canonical Stored Enums:** Stored in English regardless of active UI language (`English` or `Indonesia`).
 
@@ -28,10 +28,10 @@ Its signature workflow is the **Bring-Your-Own-LLM (BYO-LLM) Sync Loop**: users 
 
 ## 3. Navigation & Header (FINANS Parity)
 Floating pill header on seamless canvas (no full-width bar border):
-- **Left:** Pill Controller SVG logo + `Gimme` wordmark + `Game of Me` subtitle.
+- **Left:** Pill Controller SVG logo + `Gimerra` wordmark (no subtitle).
 - **Center:** Floating pill dock with 3 tabs: `Overview`, `Library`, `Insights`.
 - **Right (4 controls):**
-  1. `• Saved ▾` file status pill → opens dropdown (`gimme-data.json`, auto-save status, `Download backup JSON`, `AI Sync (Prompt & Merge)`, `Close / Switch file`).
+  1. `• Saved ▾` file status pill → opens dropdown (`gimerra-data.json`, auto-save status, `Download backup JSON`, `AI Sync (Prompt & Merge)`, `Close / Switch file`).
   2. Circular **Eye** button → toggles price privacy masking across all KPIs, rows, and charts.
   3. Circular **Settings** gear button → opens Settings popover (`Appearance: Light | Dark`, `Language: English | Indonesia`, `Currency: IDR (Rp)` dropdown with note *"Changes display symbol only — numbers stay as-is"*, plus link to manage editable vocabularies).
   4. Coral-Tangerine (`#FF8A4C`, `#111111` ink) **`+ Add Game`** primary CTA pill.
