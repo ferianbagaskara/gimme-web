@@ -14,8 +14,11 @@ export interface I18nStrings {
 
   // Header controls
   saved: string;
+  savedToDisk: string;
+  localDraft: string;
   saving: string;
   unsaved: string;
+  conflict: string;
   addGame: string;
   showPrices: string;
   hidePrices: string;
@@ -196,6 +199,42 @@ export interface I18nStrings {
   fieldLabel: string;
   originalLabel: string;
   attemptedLabel: string;
+
+  // Reliability & Recovery
+  storageBlockedTitle: string;
+  storageBlockedDesc: string;
+  recoveryTitle: string;
+  recoveryCorruptedDesc: string;
+  recoveryVersionDesc: string;
+  recoverySchemaDesc: string;
+  downloadRawData: string;
+  copyRawData: string;
+  discardDraft: string;
+  confirmDiscardDraft: string;
+  conflictTitle: string;
+  conflictDesc: string;
+  keepMineOverwrite: string;
+  reloadFromDisk: string;
+  downloadMyCopy: string;
+  permissionLostTitle: string;
+  permissionLostDesc: string;
+  retrySave: string;
+  reauthorizeSave: string;
+  migrationNoticeTitle: string;
+  assetUpdateBlockedTitle: string;
+  assetUpdateBlockedDesc: string;
+  reloadNow: string;
+  safeCloseTitle: string;
+  safeCloseUnsavedDesc: string;
+  safeCloseLocalDraftDesc: string;
+  safeCloseConflictDesc: string;
+  discardAndContinue: string;
+  errorBoundaryTitle: string;
+  errorBoundaryDesc: string;
+  tryAgain: string;
+  technicalDetails: string;
+  diskUnsavedBanner: string;
+  interruptedSaveNotice: string;
 }
 
 export const TRANSLATIONS: Record<Language, I18nStrings> = {
@@ -206,8 +245,11 @@ export const TRANSLATIONS: Record<Language, I18nStrings> = {
     primaryNav: 'Primary navigation',
 
     saved: 'Saved',
+    savedToDisk: 'Saved to disk',
+    localDraft: 'Local draft',
     saving: 'Saving...',
     unsaved: 'Unsaved',
+    conflict: 'Conflict',
     addGame: 'Add Game',
     showPrices: 'Show prices',
     hidePrices: 'Hide prices',
@@ -383,6 +425,53 @@ export const TRANSLATIONS: Record<Language, I18nStrings> = {
     fieldLabel: 'Field',
     originalLabel: 'Original',
     attemptedLabel: 'Attempted',
+
+    storageBlockedTitle: 'Browser storage is blocked',
+    storageBlockedDesc:
+      'Gimme cannot read or write localStorage in this session. You can still open a JSON file, work in memory, and download backups before closing.',
+    recoveryTitle: 'Preserved recovery document',
+    recoveryCorruptedDesc:
+      'Your stored Gimme draft contains invalid JSON syntax. It has been preserved intact so you can export or inspect it before discarding.',
+    recoveryVersionDesc:
+      'Your stored Gimme draft uses an unsupported newer schema version. It has been preserved intact and was not overwritten.',
+    recoverySchemaDesc:
+      'Your stored Gimme draft does not match the expected schema. It has been preserved intact for export or inspection.',
+    downloadRawData: 'Download raw JSON',
+    copyRawData: 'Copy raw JSON',
+    discardDraft: 'Discard preserved draft',
+    confirmDiscardDraft: 'Confirm discard',
+    conflictTitle: 'External file conflict detected',
+    conflictDesc:
+      'The JSON file on disk changed outside Gimme. Your local edits are safe in memory/draft. Choose whether to reload from disk or overwrite it.',
+    keepMineOverwrite: 'Overwrite with my copy',
+    reloadFromDisk: 'Reload from disk',
+    downloadMyCopy: 'Download my copy',
+    permissionLostTitle: 'Disk write permission required',
+    permissionLostDesc:
+      'Browser permission to write to your JSON file is no longer granted. Your changes remain in your local draft.',
+    retrySave: 'Retry save to disk',
+    reauthorizeSave: 'Re-authorize & save',
+    migrationNoticeTitle: 'Library migrated safely',
+    assetUpdateBlockedTitle: 'Updated app version available',
+    assetUpdateBlockedDesc:
+      'A deployment asset failed to load. Automatic reload was paused to protect your unrecovered changes. Download a backup first, then reload.',
+    reloadNow: 'Reload page',
+    safeCloseTitle: 'Save before switching?',
+    safeCloseUnsavedDesc:
+      'You have changes that have not finished saving to disk. Download a backup or retry saving before continuing.',
+    safeCloseLocalDraftDesc:
+      'Your current library is stored only as a local browser draft (not yet saved to a disk file). Download a backup before closing or switching.',
+    safeCloseConflictDesc:
+      'This file has an unresolved external conflict. Download your copy before closing or switching so you do not lose edits.',
+    discardAndContinue: 'Discard & continue',
+    errorBoundaryTitle: 'Something went wrong in Gimme',
+    errorBoundaryDesc:
+      'An unexpected error interrupted rendering. Your local draft and disk JSON file were not deleted.',
+    tryAgain: 'Try again',
+    technicalDetails: 'Technical details',
+    diskUnsavedBanner: 'Changes could not be saved to disk yet.',
+    interruptedSaveNotice:
+      'Recovered your local draft from an interrupted save. Re-open your disk file or download a backup to keep it in sync.',
   },
   id: {
     overview: 'Ringkasan',
@@ -391,8 +480,11 @@ export const TRANSLATIONS: Record<Language, I18nStrings> = {
     primaryNav: 'Navigasi utama',
 
     saved: 'Tersimpan',
+    savedToDisk: 'Tersimpan di disk',
+    localDraft: 'Draf lokal',
     saving: 'Menyimpan...',
     unsaved: 'Belum simpan',
+    conflict: 'Konflik',
     addGame: 'Tambah',
     showPrices: 'Tampilkan harga',
     hidePrices: 'Sembunyikan harga',
@@ -568,6 +660,53 @@ export const TRANSLATIONS: Record<Language, I18nStrings> = {
     fieldLabel: 'Kolom',
     originalLabel: 'Asli',
     attemptedLabel: 'Percobaan',
+
+    storageBlockedTitle: 'Penyimpanan browser diblokir',
+    storageBlockedDesc:
+      'Gimme tidak dapat membaca atau menulis localStorage di sesi ini. Anda tetap bisa membuka file JSON, mengedit di memori, dan mengunduh cadangan sebelum menutup.',
+    recoveryTitle: 'Dokumen pemulihan disimpan',
+    recoveryCorruptedDesc:
+      'Draf Gimme tersimpan memiliki sintaks JSON tidak valid. Data asli disimpan utuh agar bisa Anda ekspor atau periksa sebelum dibuang.',
+    recoveryVersionDesc:
+      'Draf Gimme tersimpan memakai versi skema lebih baru yang belum didukung. Data asli disimpan utuh dan tidak ditimpa.',
+    recoverySchemaDesc:
+      'Draf Gimme tersimpan tidak sesuai skema yang diharapkan. Data asli disimpan utuh untuk diekspor atau diperiksa.',
+    downloadRawData: 'Unduh JSON mentah',
+    copyRawData: 'Salin JSON mentah',
+    discardDraft: 'Buang draf tersimpan',
+    confirmDiscardDraft: 'Konfirmasi buang',
+    conflictTitle: 'Konflik file eksternal terdeteksi',
+    conflictDesc:
+      'File JSON di disk berubah di luar Gimme. Perubahan lokal Anda tetap aman. Pilih muat ulang dari disk atau timpa dengan versi Anda.',
+    keepMineOverwrite: 'Timpa dengan versi saya',
+    reloadFromDisk: 'Muat ulang dari disk',
+    downloadMyCopy: 'Unduh versi saya',
+    permissionLostTitle: 'Izin tulis disk diperlukan',
+    permissionLostDesc:
+      'Izin browser untuk menulis ke file JSON Anda tidak lagi aktif. Perubahan Anda tetap aman di draf lokal.',
+    retrySave: 'Coba simpan lagi',
+    reauthorizeSave: 'Beri izin & simpan',
+    migrationNoticeTitle: 'Pustaka dimigrasi dengan aman',
+    assetUpdateBlockedTitle: 'Versi aplikasi baru tersedia',
+    assetUpdateBlockedDesc:
+      'File aset gagal dimuat. Muat ulang otomatis ditunda demi melindungi perubahan yang belum tersimpan. Unduh cadangan terlebih dahulu, lalu muat ulang.',
+    reloadNow: 'Muat ulang halaman',
+    safeCloseTitle: 'Simpan sebelum berpindah?',
+    safeCloseUnsavedDesc:
+      'Ada perubahan yang belum selesai disimpan ke disk. Unduh cadangan atau coba simpan lagi sebelum melanjutkan.',
+    safeCloseLocalDraftDesc:
+      'Pustaka ini hanya tersimpan sebagai draf lokal browser (belum disimpan ke file disk). Unduh cadangan sebelum menutup atau berpindah.',
+    safeCloseConflictDesc:
+      'File ini memiliki konflik eksternal yang belum diselesaikan. Unduh versi Anda sebelum menutup atau berpindah.',
+    discardAndContinue: 'Buang & lanjutkan',
+    errorBoundaryTitle: 'Terjadi masalah di Gimme',
+    errorBoundaryDesc:
+      'Kesalahan tak terduga menghentikan tampilan. Draf lokal dan file JSON disk Anda tidak dihapus.',
+    tryAgain: 'Coba lagi',
+    technicalDetails: 'Detail teknis',
+    diskUnsavedBanner: 'Perubahan belum berhasil disimpan ke disk.',
+    interruptedSaveNotice:
+      'Draf lokal dipulihkan dari sesi penyimpanan yang terputus. Buka kembali file disk atau unduh cadangan agar tetap sinkron.',
   },
 };
 

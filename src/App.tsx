@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle,
   BarChart3,
   BookMarked,
   ChevronDown,
@@ -12,15 +11,17 @@ import {
   Library,
   Moon,
   Plus,
+  RefreshCw,
   Settings,
   Sparkles,
   Sun,
-  X,
 } from 'lucide-react';
 import { BrandLogo } from './components/BrandLogo';
 import { AiSyncModal } from './components/modals/AiSyncModal';
 import { GameFormModal } from './components/modals/GameFormModal';
+import { SafeCloseModal } from './components/modals/SafeCloseModal';
 import { VocabularyManagerModal } from './components/modals/VocabularyManagerModal';
+import { RecoveryBanner } from './components/RecoveryBanner';
 import { InsightsView } from './components/views/InsightsView';
 import { LibraryView } from './components/views/LibraryView';
 import { OverviewView } from './components/views/OverviewView';
@@ -36,8 +37,10 @@ type OpenMenu = 'file' | 'settings' | null;
 
 const STATUS_DOT_CLASS: Record<SaveStatus, string> = {
   saved: 'bg-tier-a',
+  'local-draft': 'bg-tier-b',
   saving: 'bg-tier-s',
   unsaved: 'bg-tier-d',
+  conflict: 'bg-coral',
 };
 
 export function App() {
@@ -47,7 +50,14 @@ export function App() {
     saveStatus,
     hasFileHandle,
     fsaSupported,
+    storageBlocked,
     storageError,
+    recoveryDocument,
+    migrationNotice,
+    interruptedSaveRecovered,
+    conflictState,
+    permissionLost,
+    assetFailureNotice,
     hidePrices,
     theme,
     language,
@@ -58,6 +68,16 @@ export function App() {
     closeFile,
     replaceData,
     clearStorageError,
+    retrySave,
+    resolveConflictKeepMine,
+    resolveConflictReloadDisk,
+    downloadPreservedRecovery,
+    discardPreservedRecovery,
+    dismissMigrationNotice,
+    dismissInterruptedNotice,
+    dismissAssetFailureNotice,
+    hasUnsavedWorkForClose,
+    flushPendingSave,
     setCurrency,
     toggleHidePrices,
     setTheme,
@@ -75,6 +95,7 @@ export function App() {
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [vocabModalOpen, setVocabModalOpen] = useState(false);
   const [aiSyncOpen, setAiSyncOpen] = useState(false);
+  const [safeCloseOpen, setSafeCloseOpen] = useState(false);
   const [gameModal, setGameModal] = useState<{
     open: boolean;
     mode: 'add' | 'edit';
@@ -125,7 +146,60 @@ export function App() {
   }, [openMenu]);
 
   const statusLabel =
-    saveStatus === 'saving' ? t.saving : saveStatus === 'unsaved' ? t.unsaved : t.saved;
+    saveStatus === 'saving'
+      ? t.saving
+      : saveStatus === 'unsaved'
+        ? t.unsaved
+        : saveStatus === 'conflict'
+          ? t.conflict
+          : saveStatus === 'local-draft'
+            ? t.localDraft
+            : t.savedToDisk;
+
+  const statusDetailLabel =
+    saveStatus === 'conflict'
+      ? t.conflictTitle
+      : saveStatus === 'unsaved'
+        ? permissionLost
+          ? t.permissionLostTitle
+          : t.diskUnsavedBanner
+        : hasFileHandle
+          ? t.autoSavingDisk
+          : t.localDraftMode;
+
+  const handleRequestCloseFile = () => {
+    setOpenMenu(null);
+    if (hasUnsavedWorkForClose()) {
+      setSafeCloseOpen(true);
+      return;
+    }
+    void flushPendingSave().then(() => closeFile());
+  };
+
+  const renderRecoveryBanner = () => (
+    <RecoveryBanner
+      lang={language}
+      storageBlocked={storageBlocked}
+      recoveryDocument={recoveryDocument}
+      conflictState={conflictState}
+      permissionLost={permissionLost}
+      assetFailureNotice={assetFailureNotice}
+      migrationNotice={migrationNotice}
+      interruptedSaveRecovered={interruptedSaveRecovered}
+      hasFileHandle={hasFileHandle}
+      storageError={storageError}
+      onDownloadPreserved={downloadPreservedRecovery}
+      onDiscardPreserved={discardPreservedRecovery}
+      onConflictKeepMine={() => void resolveConflictKeepMine()}
+      onConflictReloadDisk={() => void resolveConflictReloadDisk()}
+      onDownloadMyCopy={downloadBackup}
+      onRetrySave={() => void retrySave()}
+      onDismissMigration={dismissMigrationNotice}
+      onDismissInterrupted={dismissInterruptedNotice}
+      onDismissAssetFailure={dismissAssetFailureNotice}
+      onClearStorageError={clearStorageError}
+    />
+  );
 
   const openAddGameModal = () => setGameModal({ open: true, mode: 'add', game: null });
   const openEditGameModal = (game: GameEntry) => setGameModal({ open: true, mode: 'edit', game });
@@ -253,10 +327,11 @@ export function App() {
         </header>
 
         <main className="mx-auto max-w-[1200px] px-4 pb-12 sm:px-6">
+          {renderRecoveryBanner()}
           <WelcomeScreen
             lang={language}
             fsaSupported={fsaSupported}
-            error={storageError}
+            error={null}
             onOpenFile={() => void openFile()}
             onCreateFile={() => void createFile()}
             onLoadExample={loadExample}
@@ -314,15 +389,28 @@ export function App() {
                   <div className="truncate text-sm font-semibold text-ink">{fileName}</div>
                   <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
                     <span
-                      className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT_CLASS[saveStatus]}`}
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT_CLASS[saveStatus]}`}
                     />
-                    <span>
-                      {hasFileHandle ? t.autoSavingDisk : t.localDraftMode}
-                    </span>
+                    <span className="truncate">{statusDetailLabel}</span>
                   </div>
                 </div>
 
                 <div className="my-1 border-t border-hairline" />
+
+                {hasFileHandle && (saveStatus === 'unsaved' || permissionLost) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      void retrySave();
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-ink transition-colors hover:bg-subtle"
+                  >
+                    <RefreshCw className="h-4 w-4 shrink-0 text-coral" strokeWidth={1.75} />
+                    <span>{permissionLost ? t.reauthorizeSave : t.retrySave}</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -355,10 +443,7 @@ export function App() {
                 <button
                   type="button"
                   role="menuitem"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    closeFile();
-                  }}
+                  onClick={handleRequestCloseFile}
                   className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-ink transition-colors hover:bg-subtle"
                 >
                   <FolderOutput className="h-4 w-4 shrink-0 text-muted" strokeWidth={1.75} />
@@ -407,25 +492,7 @@ export function App() {
       </header>
 
       <main className="mx-auto max-w-[1200px] px-4 pb-28 pt-2 sm:px-6 md:pb-16">
-        {storageError && (
-          <div
-            role="alert"
-            className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-hairline bg-surface px-4 py-3 text-sm text-ink"
-          >
-            <div className="flex items-center gap-2.5">
-              <AlertCircle className="h-4 w-4 shrink-0 text-coral" strokeWidth={1.75} />
-              <span>{storageError}</span>
-            </div>
-            <button
-              type="button"
-              aria-label={t.dismiss}
-              onClick={clearStorageError}
-              className="rounded-full p-1 text-muted hover:bg-subtle hover:text-ink"
-            >
-              <X className="h-4 w-4" strokeWidth={1.75} />
-            </button>
-          </div>
-        )}
+        {renderRecoveryBanner()}
 
         {activeTab === 'overview' && (
           <OverviewView
@@ -516,6 +583,27 @@ export function App() {
         onClose={() => setAiSyncOpen(false)}
         onDownloadJson={downloadBackup}
         onApplyData={replaceData}
+      />
+
+      <SafeCloseModal
+        open={safeCloseOpen}
+        lang={language}
+        saveStatus={saveStatus}
+        hasFileHandle={hasFileHandle}
+        onCancel={() => setSafeCloseOpen(false)}
+        onDownloadBackup={() => downloadBackup()}
+        onRetrySave={() => {
+          void retrySave().then((ok) => {
+            if (ok) {
+              setSafeCloseOpen(false);
+              closeFile();
+            }
+          });
+        }}
+        onDiscardAndContinue={() => {
+          setSafeCloseOpen(false);
+          closeFile();
+        }}
       />
     </div>
   );
