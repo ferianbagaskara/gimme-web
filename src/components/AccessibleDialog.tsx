@@ -48,6 +48,11 @@ export function AccessibleDialog({
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef(false);
   const mouseDownOnOverlayRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
 
   // Capture the triggering element before React commits dialog children (and any autoFocus).
   if (open && !wasOpenRef.current) {
@@ -59,24 +64,22 @@ export function AccessibleDialog({
   useEffect(() => {
     if (!open) return;
 
-    const focusTimer = window.requestAnimationFrame(() => {
-      const target = initialFocusRef?.current;
-      if (target && target.isConnected) {
-        target.focus();
-        return;
-      }
+    const target = initialFocusRef?.current;
+    if (target && target.isConnected) {
+      target.focus();
+    } else {
       const panel = panelRef.current;
-      if (!panel) return;
-      const focusables = getFocusableElements(panel);
-      if (focusables.length > 0) {
-        focusables[0].focus();
-      } else {
-        panel.focus();
+      if (panel) {
+        const focusables = getFocusableElements(panel);
+        if (focusables.length > 0) {
+          focusables[0].focus();
+        } else {
+          panel.focus();
+        }
       }
-    });
+    }
 
     return () => {
-      window.cancelAnimationFrame(focusTimer);
       const prev = previousFocusRef.current;
       previousFocusRef.current = null;
       if (prev && prev.isConnected) {
@@ -85,16 +88,27 @@ export function AccessibleDialog({
     };
   }, [open, initialFocusRef]);
 
+  useEffect(() => {
+    if (!open) return;
+
+    const handleDocumentKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const openDialogs = document.querySelectorAll('[data-gimerra-dialog="true"]');
+      if (openDialogs.length === 0) return;
+      if (openDialogs[openDialogs.length - 1] !== panelRef.current) return;
+      event.stopPropagation();
+      onCloseRef.current();
+    };
+
+    document.addEventListener('keydown', handleDocumentKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleDocumentKeyDown);
+    };
+  }, [open]);
+
   if (!open) return null;
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      if (event.defaultPrevented) return;
-      event.stopPropagation();
-      onClose();
-      return;
-    }
-
     if (event.key !== 'Tab') return;
     const panel = panelRef.current;
     if (!panel) return;

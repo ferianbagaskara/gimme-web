@@ -88,6 +88,22 @@ Hardened storage CAS, ephemeral Close/Switch gating, delayed disk-save ordering,
 - `npm.cmd run test:browser`: **172/172 passed, 0 failed** (includes two-tab stale-close, fail-closed stale replace/discard, single-tab delayed Resume, switch Cancel & non-stale replace preserving `previous`, delayed older disk completion, non-empty Create refusal, blocked IDB recoverable UI, malformed UTF-8 import, minimized AI Sync + `sessionId` checks, and sibling storage isolation).
 - `npm.cmd audit --omit=dev`: **0 vulnerabilities**. Full `npm.cmd audit`: **0 vulnerabilities**.
 
+## CI Chromium Compatibility & Dialog Focus Fix (v1.2.2, 2026-12-27)
+- **Root Cause:** GitHub Actions run `51980189829` passed `npm ci`, verification, and build, but Chromium installation failed because `playwright-core@1.52.0` does not support the Ubuntu 26.04 runner.
+- **Dependency Update:** Updated `playwright-core` from `^1.52.0` to `^1.66.1` in `package.json` (`engines.node` `>=18` → `>=20`, compatible with Node `22` in CI) and regenerated `package-lock.json` via plain `npm install` (no `--force`, no `--legacy-peer-deps`, zero unrelated upgrades; `typescript@5.9.3`, `typescript-eslint@8.77.0`, `eslint@9.39.5`, and `vitest@4.1.12` unchanged).
+- **AccessibleDialog Timing Fix:** Running the browser regression suite against Playwright `1.66.1` / Chromium `161.0.8219.4` caught a focus/`Escape` race in `src/components/AccessibleDialog.tsx` (`requestAnimationFrame` delayed initial focus, and `Escape` was only bound on the dialog element). Switched initial focus to run synchronously after commit and added a document-level `Escape` handler scoped to the topmost open dialog (`[data-gimerra-dialog="true"]`) with `onCloseRef`.
+- **Verification Summary (v1.2.2):**
+  - `npm.cmd ci`: exit `0` (218 added, 225 audited, Node `v22.24.0`).
+  - `npm.cmd run typecheck`: exit `0` (`tsconfig.app.json` + `tsconfig.node.json`).
+  - `npm.cmd run lint`: exit `0` (0 errors, 0 warnings).
+  - `npm.cmd test`: 3 test files, **53/53 passed**.
+  - `npm.cmd run check:json`: valid (`example-gimerra-data.json`, 4 entries).
+  - `npm.cmd run check:slop`: 33 files scanned, 0 violations.
+  - `npm.cmd run build`: succeeded (`index-CIKOCjsi.css` 40.86 kB, `index-NYYqTJH9.js` 447.90 kB).
+  - `npx.cmd playwright-core install chromium`: installed Chrome for Testing `161.0.8219.4` (playwright chromium `v1260`) to `D:\ai-tools\tmp\ms-playwright\chromium-1260\chrome-win64\chrome.exe`.
+  - `npm.cmd run test:browser` (against Chromium `161.0.8219.4`): **172/172 passed, 0 failed**.
+  - `npm.cmd audit --omit=dev`: **0 vulnerabilities**. Full `npm.cmd audit`: **0 vulnerabilities**.
+
 ## Remaining Limitations
 - `FileSystemFileHandle` cannot be serialized reliably across full page reloads; users resume from the verified IndexedDB working copy (`Local draft` / `Unsaved changes`) and re-link the disk file when desired.
 - `eslint@9.39.5` is the final v9 release (npm logs an EOL notice for ESLint v9 in favor of v10, which is outside this targeted non-breaking fix).
