@@ -48,8 +48,22 @@ Aligned Gimerra with the shared Erra design system, accessibility standards, har
 - `npm.cmd run test:browser`: **154/154 passed, 0 failed** (320/390/768/960/1440px × Light/Dark, zero console/page/CSP errors, keyboard focus trap/restore, native table semantics, refresh + tab restore + clean URL, legacy `gimme:*` migration + sibling storage isolation, corrupted/future schema recovery, mocked FSA denied permission/baseline read error/conflict, hardened AI Sync rejections + approved blank-only merge, Close/Switch retention).
 - `npm.cmd audit --omit=dev`: **0 vulnerabilities**. `npm.cmd audit`: **0 critical, 0 high, 9 dev-only (2 low, 7 moderate)** in ESLint transitive tooling.
 
+## CI `npm ci` Dependency Alignment Fix (v1.2.0, 2026-12-26)
+- **Root Cause:** Failed GitHub Actions run `51975453460` (`npm ci`) failed because `typescript-eslint@8.28.0` required `typescript >=4.8.4 <5.9.0`, conflicting with locked `typescript@5.9.3`.
+- **Fix:** Updated `typescript-eslint` in `package.json` from `^8.28.0` to `^8.77.0` (peerDependencies: `eslint "^8.57.0 || ^9.0.0 || ^10.0.0"`, `typescript ">=4.8.4 <6.1.0"`) and regenerated `package-lock.json` via plain `npm install` (no `--force`, no `--legacy-peer-deps`, `.github/workflows/deploy.yml` unchanged). Retained `typescript@5.9.3` and all other unrelated locked packages (`eslint@9.23.0`, `vite@6.4.6`, `vitest@4.1.12`, `react@19.3.1`).
+- **Verification:**
+  - Clean `npm ci` (after deleting `node_modules`): exit `0`, 219 packages added (226 audited), zero peer conflicts.
+  - `npm.cmd run typecheck`: exit `0` (`tsconfig.app.json` + `tsconfig.node.json`).
+  - `npm.cmd run lint`: exit `0` (0 errors, 0 warnings with `typescript-eslint@8.77.0`).
+  - `npm.cmd test`: 3 test files, **48/48 passed**.
+  - `npm.cmd run check:json`: valid (`example-gimerra-data.json`, 4 entries).
+  - `npm.cmd run check:slop`: 33 files scanned, 0 violations.
+  - `npm.cmd run build`: succeeded (`index-CIKOCjsi.css` 40.86 kB, `index-CV1tA0Z6.js` 435.66 kB).
+  - `npm.cmd run test:browser`: **154/154 passed, 0 failed**.
+- **Audit Review:** `npm audit --omit=dev` shows **0 vulnerabilities**. Full `npm audit` improved from 9 advisories (2 low, 7 moderate) down to **2 low** dev-only advisories (`@eslint/plugin-kit <0.3.4` via `eslint@9.23.0`, `GHSA-xffm-g5w8-qvg7`). Zero new advisories introduced.
+
 ## Remaining Limitations
 - `FileSystemFileHandle` cannot be serialized reliably across full page reloads; users resume from the verified IndexedDB working copy (`Local draft` / `Unsaved changes`) and re-link the disk file when desired.
-- 9 dev-only low/moderate transitive advisories remain in `eslint@9.23.0` (`@eslint/plugin-kit`, `minimatch`, `typescript-eslint`); zero runtime/production dependencies are affected (`npm audit --omit=dev` = 0).
+- 2 dev-only low transitive advisories remain in `eslint@9.23.0` (`@eslint/plugin-kit <0.3.4`); zero runtime/production dependencies are affected (`npm audit --omit=dev` = 0).
 - No Service Worker / PWA offline caching is enabled.
 - Verification uses headless Chromium on Windows; physical mobile devices, native OS file pickers, Safari/Firefox rendering quirks, and screen-reader output were not manually tested.
