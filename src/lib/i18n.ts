@@ -18,7 +18,9 @@ export interface I18nStrings {
   localDraft: string;
   saving: string;
   unsaved: string;
+  unsavedChanges: string;
   conflict: string;
+  fileConflict: string;
   addGame: string;
   showPrices: string;
   hidePrices: string;
@@ -47,7 +49,13 @@ export interface I18nStrings {
   welcomeSubtitle: string;
   openFile: string;
   createNewFile: string;
+  importJsonCopy: string;
   loadExample: string;
+  loadingLibrary: string;
+  resumeSessionTitle: string;
+  resumeSessionAction: string;
+  discardLocalCopy: string;
+  confirmDiscardLocalCopy: string;
   localFirstNote: string;
   fsaSupportedNote: string;
   fallbackStorageNote: string;
@@ -228,7 +236,18 @@ export interface I18nStrings {
   safeCloseUnsavedDesc: string;
   safeCloseLocalDraftDesc: string;
   safeCloseConflictDesc: string;
+  keepCopyAndSwitch: string;
   discardAndContinue: string;
+  discardAndClose: string;
+  savedToDiskToast: string;
+  backupDownloadedToast: string;
+  aiSyncAppliedToast: string;
+  sessionRetainedToast: string;
+  aiSyncStaleWarning: string;
+  aiSyncContractHint: string;
+  aiSyncRevisionLabel: string;
+  reloadLocalCopy: string;
+  idbConflictTitle: string;
   errorBoundaryTitle: string;
   errorBoundaryDesc: string;
   tryAgain: string;
@@ -249,7 +268,9 @@ export const TRANSLATIONS: Record<Language, I18nStrings> = {
     localDraft: 'Local draft',
     saving: 'Saving...',
     unsaved: 'Unsaved',
+    unsavedChanges: 'Unsaved changes',
     conflict: 'Conflict',
+    fileConflict: 'File conflict',
     addGame: 'Add Game',
     showPrices: 'Show prices',
     hidePrices: 'Hide prices',
@@ -276,7 +297,13 @@ export const TRANSLATIONS: Record<Language, I18nStrings> = {
       'Open an existing gimerra-data.json file, start a fresh library, or explore with sample data. Everything stays on your device.',
     openFile: 'Open gimerra-data.json',
     createNewFile: 'Create new file',
+    importJsonCopy: 'Import JSON copy',
     loadExample: 'Load example library',
+    loadingLibrary: 'Loading your local library...',
+    resumeSessionTitle: 'Saved working copy available',
+    resumeSessionAction: 'Resume session',
+    discardLocalCopy: 'Discard local copy',
+    confirmDiscardLocalCopy: 'Confirm discard',
     localFirstNote: 'Zero backend, zero telemetry. Your JSON file is your database.',
     fsaSupportedNote: 'Direct disk auto-save is supported in this browser.',
     fallbackStorageNote:
@@ -460,10 +487,22 @@ export const TRANSLATIONS: Record<Language, I18nStrings> = {
     safeCloseUnsavedDesc:
       'You have changes that have not finished saving to disk. Download a backup or retry saving before continuing.',
     safeCloseLocalDraftDesc:
-      'Your current library is stored only as a local browser draft (not yet saved to a disk file). Download a backup before closing or switching.',
+      'Your current library is stored only as a local browser working copy (not yet saved to a disk file). Keep it locally to resume later, or download a backup first.',
     safeCloseConflictDesc:
       'This file has an unresolved external conflict. Download your copy before closing or switching so you do not lose edits.',
+    keepCopyAndSwitch: 'Keep copy & switch',
     discardAndContinue: 'Discard & continue',
+    discardAndClose: 'Discard copy & close',
+    savedToDiskToast: 'Saved to disk.',
+    backupDownloadedToast: 'Backup JSON downloaded.',
+    aiSyncAppliedToast: 'Approved AI Sync fills applied.',
+    sessionRetainedToast: 'Working copy kept locally for safe resume.',
+    aiSyncStaleWarning:
+      'Your library changed since Step 1 was prepared. Reset Step 1 to generate a fresh export identity.',
+    aiSyncContractHint: 'Export identity',
+    aiSyncRevisionLabel: 'Rev',
+    reloadLocalCopy: 'Reload local copy',
+    idbConflictTitle: 'Working copy changed in another tab',
     errorBoundaryTitle: 'Something went wrong in Gimerra',
     errorBoundaryDesc:
       'An unexpected error interrupted rendering. Your local draft and disk JSON file were not deleted.',
@@ -484,7 +523,9 @@ export const TRANSLATIONS: Record<Language, I18nStrings> = {
     localDraft: 'Draf lokal',
     saving: 'Menyimpan...',
     unsaved: 'Belum simpan',
+    unsavedChanges: 'Perubahan belum disimpan',
     conflict: 'Konflik',
+    fileConflict: 'Konflik file',
     addGame: 'Tambah',
     showPrices: 'Tampilkan harga',
     hidePrices: 'Sembunyikan harga',
@@ -511,7 +552,13 @@ export const TRANSLATIONS: Record<Language, I18nStrings> = {
       'Buka file gimerra-data.json yang ada, buat pustaka baru, atau coba data contoh. Semua data tetap tersimpan di perangkat Anda.',
     openFile: 'Buka gimerra-data.json',
     createNewFile: 'Buat file baru',
+    importJsonCopy: 'Impor salinan JSON',
     loadExample: 'Muat pustaka contoh',
+    loadingLibrary: 'Memuat pustaka lokal Anda...',
+    resumeSessionTitle: 'Salinan kerja tersimpan tersedia',
+    resumeSessionAction: 'Lanjutkan sesi',
+    discardLocalCopy: 'Buang salinan lokal',
+    confirmDiscardLocalCopy: 'Konfirmasi buang',
     localFirstNote: 'Tanpa server, tanpa telemetri. File JSON adalah database Anda.',
     fsaSupportedNote: 'Simpan otomatis langsung ke disk didukung di browser ini.',
     fallbackStorageNote:
@@ -695,10 +742,22 @@ export const TRANSLATIONS: Record<Language, I18nStrings> = {
     safeCloseUnsavedDesc:
       'Ada perubahan yang belum selesai disimpan ke disk. Unduh cadangan atau coba simpan lagi sebelum melanjutkan.',
     safeCloseLocalDraftDesc:
-      'Pustaka ini hanya tersimpan sebagai draf lokal browser (belum disimpan ke file disk). Unduh cadangan sebelum menutup atau berpindah.',
+      'Pustaka ini hanya tersimpan sebagai salinan kerja lokal browser (belum disimpan ke file disk). Simpan lokal agar bisa dilanjutkan, atau unduh cadangan terlebih dahulu.',
     safeCloseConflictDesc:
       'File ini memiliki konflik eksternal yang belum diselesaikan. Unduh versi Anda sebelum menutup atau berpindah.',
+    keepCopyAndSwitch: 'Simpan salinan & ganti',
     discardAndContinue: 'Buang & lanjutkan',
+    discardAndClose: 'Buang salinan & tutup',
+    savedToDiskToast: 'Tersimpan di disk.',
+    backupDownloadedToast: 'Cadangan JSON diunduh.',
+    aiSyncAppliedToast: 'Isian Sinkron AI yang disetujui diterapkan.',
+    sessionRetainedToast: 'Salinan kerja disimpan lokal agar aman dilanjutkan.',
+    aiSyncStaleWarning:
+      'Pustaka berubah sejak Langkah 1 disiapkan. Muat ulang Langkah 1 untuk identitas ekspor terbaru.',
+    aiSyncContractHint: 'Identitas ekspor',
+    aiSyncRevisionLabel: 'Rev',
+    reloadLocalCopy: 'Muat ulang salinan lokal',
+    idbConflictTitle: 'Salinan kerja berubah di tab lain',
     errorBoundaryTitle: 'Terjadi masalah di Gimerra',
     errorBoundaryDesc:
       'Kesalahan tak terduga menghentikan tampilan. Draf lokal dan file JSON disk Anda tidak dihapus.',

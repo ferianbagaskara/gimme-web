@@ -35,6 +35,7 @@ export interface DiskSnapshot {
   lastModified: number;
   size: number;
   contentHash: string;
+  rawText: string;
 }
 
 export interface DraftMeta {
@@ -45,6 +46,39 @@ export interface DraftMeta {
   lastDiskModified: number | null;
   lastDiskSize: number | null;
   lastDiskContentHash: string | null;
+  datasetId?: string;
+  revision?: number;
+  closedForSwitch?: boolean;
+  migratedFromLocalStorage?: boolean;
+}
+
+export interface WorkingCopyRecord {
+  id: 'active' | 'previous';
+  version: number;
+  data: GimerraDataFile;
+  meta: DraftMeta;
+  updatedAt: string;
+}
+
+export interface RetainedWorkingCopySummary {
+  fileName: string;
+  gameCount: number;
+  updatedAt: string;
+  hasUnsavedDiskChanges: boolean;
+}
+
+export interface AiSyncMetadata {
+  contractVersion: 1;
+  datasetId: string;
+  baseRevision: number;
+  exportId: string;
+  exportedAt: string;
+}
+
+export interface ToastMessage {
+  id: number;
+  message: string;
+  tone: 'info' | 'warning';
 }
 
 export type PreservedDocumentReason =
@@ -93,6 +127,8 @@ export type VocabularyKey = keyof GimerraVocabularies;
 
 export interface GimerraDataFile {
   schemaVersion: 1;
+  datasetId: string;
+  revision: number;
   exportedAt: string;
   settings: {
     currency: CurrencyCode;

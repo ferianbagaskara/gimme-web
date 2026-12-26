@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BarChart3,
   BookMarked,
   ChevronDown,
@@ -15,6 +16,7 @@ import {
   Settings,
   Sparkles,
   Sun,
+  X,
 } from 'lucide-react';
 import { BrandLogo } from './components/BrandLogo';
 import { AiSyncModal } from './components/modals/AiSyncModal';
@@ -45,6 +47,7 @@ const STATUS_DOT_CLASS: Record<SaveStatus, string> = {
 
 export function App() {
   const {
+    isLoading,
     data,
     fileName,
     saveStatus,
@@ -56,14 +59,25 @@ export function App() {
     migrationNotice,
     interruptedSaveRecovered,
     conflictState,
+    workingCopyConflict,
     permissionLost,
     assetFailureNotice,
+    retainedWorkingCopy,
     hidePrices,
     theme,
     language,
+    activeTab,
+    toast,
+    showToast,
+    dismissToast,
     openFile,
+    importFile,
     createFile,
     loadExample,
+    resumeRetainedSession,
+    downloadRetainedBackup,
+    discardRetainedSession,
+    reloadLocalWorkingCopy,
     downloadBackup,
     closeFile,
     replaceData,
@@ -82,6 +96,7 @@ export function App() {
     toggleHidePrices,
     setTheme,
     setLanguage,
+    setActiveTab,
     addGame,
     updateGame,
     deleteGame,
@@ -91,7 +106,6 @@ export function App() {
   } = useGimerraStore();
 
   const t = getStrings(language);
-  const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [vocabModalOpen, setVocabModalOpen] = useState(false);
   const [aiSyncOpen, setAiSyncOpen] = useState(false);
@@ -157,6 +171,17 @@ export function App() {
     saveStatus === 'saving'
       ? t.saving
       : saveStatus === 'unsaved'
+        ? t.unsavedChanges
+        : saveStatus === 'conflict'
+          ? t.fileConflict
+          : saveStatus === 'local-draft'
+            ? t.localDraft
+            : t.savedToDisk;
+
+  const statusCompactLabel =
+    saveStatus === 'saving'
+      ? t.saving
+      : saveStatus === 'unsaved'
         ? t.unsaved
         : saveStatus === 'conflict'
           ? t.conflict
@@ -166,7 +191,9 @@ export function App() {
 
   const statusDetailLabel =
     saveStatus === 'conflict'
-      ? t.conflictTitle
+      ? workingCopyConflict
+        ? t.idbConflictTitle
+        : t.conflictTitle
       : saveStatus === 'unsaved'
         ? permissionLost
           ? t.permissionLostTitle
@@ -181,32 +208,87 @@ export function App() {
       setSafeCloseOpen(true);
       return;
     }
-    void flushPendingSave().then(() => closeFile());
+    void flushPendingSave().then(() => {
+      closeFile();
+      showToast(t.sessionRetainedToast);
+    });
+  };
+
+  const handleDownloadBackupWithToast = () => {
+    downloadBackup();
+    showToast(t.backupDownloadedToast);
   };
 
   const renderRecoveryBanner = () => (
-    <RecoveryBanner
-      lang={language}
-      storageBlocked={storageBlocked}
-      recoveryDocument={recoveryDocument}
-      conflictState={conflictState}
-      permissionLost={permissionLost}
-      assetFailureNotice={assetFailureNotice}
-      migrationNotice={migrationNotice}
-      interruptedSaveRecovered={interruptedSaveRecovered}
-      hasFileHandle={hasFileHandle}
-      storageError={storageError}
-      onDownloadPreserved={downloadPreservedRecovery}
-      onDiscardPreserved={discardPreservedRecovery}
-      onConflictKeepMine={() => void resolveConflictKeepMine()}
-      onConflictReloadDisk={() => void resolveConflictReloadDisk()}
-      onDownloadMyCopy={downloadBackup}
-      onRetrySave={() => void retrySave()}
-      onDismissMigration={dismissMigrationNotice}
-      onDismissInterrupted={dismissInterruptedNotice}
-      onDismissAssetFailure={dismissAssetFailureNotice}
-      onClearStorageError={clearStorageError}
-    />
+    <>
+      {workingCopyConflict && (
+        <div
+          role="alert"
+          className="mb-4 rounded-2xl border border-hairline bg-surface p-4 text-sm text-ink"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-coral" strokeWidth={1.75} />
+              <div className="min-w-0">
+                <div className="font-semibold">{t.idbConflictTitle}</div>
+                {storageError && (
+                  <p className="mt-0.5 text-xs leading-relaxed text-muted">{storageError}</p>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadBackupWithToast}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-coral px-3.5 py-1.5 text-xs font-semibold text-ink-fixed transition-colors hover:bg-coral-hover lg:min-h-[36px]"
+              >
+                <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>{t.downloadMyCopy}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void reloadLocalWorkingCopy()}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-hairline bg-elevated px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-subtle lg:min-h-[36px]"
+              >
+                <RefreshCw className="h-3.5 w-3.5 text-muted" strokeWidth={1.75} />
+                <span>{t.reloadLocalCopy}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <RecoveryBanner
+        lang={language}
+        storageBlocked={storageBlocked}
+        recoveryDocument={recoveryDocument}
+        conflictState={conflictState}
+        permissionLost={permissionLost}
+        assetFailureNotice={assetFailureNotice}
+        migrationNotice={migrationNotice}
+        interruptedSaveRecovered={interruptedSaveRecovered}
+        hasFileHandle={hasFileHandle}
+        storageError={workingCopyConflict ? null : storageError}
+        onDownloadPreserved={downloadPreservedRecovery}
+        onDiscardPreserved={discardPreservedRecovery}
+        onConflictKeepMine={() =>
+          void resolveConflictKeepMine().then((ok) => {
+            if (ok) showToast(t.savedToDiskToast);
+          })
+        }
+        onConflictReloadDisk={() => void resolveConflictReloadDisk()}
+        onDownloadMyCopy={handleDownloadBackupWithToast}
+        onRetrySave={() =>
+          void retrySave().then((ok) => {
+            if (ok) showToast(t.savedToDiskToast);
+          })
+        }
+        onDismissMigration={dismissMigrationNotice}
+        onDismissInterrupted={dismissInterruptedNotice}
+        onDismissAssetFailure={dismissAssetFailureNotice}
+        onClearStorageError={clearStorageError}
+      />
+    </>
   );
 
   const openAddGameModal = () => setGameModal({ open: true, mode: 'add', game: null });
@@ -225,9 +307,12 @@ export function App() {
           <div className="grid grid-cols-2 gap-1 rounded-full border border-hairline bg-subtle p-1">
             <button
               type="button"
+              aria-pressed={theme === 'light'}
               onClick={() => setTheme('light')}
               className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-full py-1.5 text-xs font-medium transition-colors lg:min-h-[34px] ${
-                theme === 'light' ? 'bg-active-pill text-active-ink' : 'text-muted-subtle hover:text-ink'
+                theme === 'light'
+                  ? 'bg-active-pill text-active-ink'
+                  : 'text-muted-subtle hover:text-ink'
               }`}
             >
               <Sun className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -235,9 +320,12 @@ export function App() {
             </button>
             <button
               type="button"
+              aria-pressed={theme === 'dark'}
               onClick={() => setTheme('dark')}
               className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-full py-1.5 text-xs font-medium transition-colors lg:min-h-[34px] ${
-                theme === 'dark' ? 'bg-active-pill text-active-ink' : 'text-muted-subtle hover:text-ink'
+                theme === 'dark'
+                  ? 'bg-active-pill text-active-ink'
+                  : 'text-muted-subtle hover:text-ink'
               }`}
             >
               <Moon className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -251,18 +339,24 @@ export function App() {
           <div className="grid grid-cols-2 gap-1 rounded-full border border-hairline bg-subtle p-1">
             <button
               type="button"
+              aria-pressed={language === 'en'}
               onClick={() => setLanguage('en')}
               className={`min-h-[40px] rounded-full py-1.5 text-xs font-medium transition-colors lg:min-h-[34px] ${
-                language === 'en' ? 'bg-active-pill text-active-ink' : 'text-muted-subtle hover:text-ink'
+                language === 'en'
+                  ? 'bg-active-pill text-active-ink'
+                  : 'text-muted-subtle hover:text-ink'
               }`}
             >
               {t.english}
             </button>
             <button
               type="button"
+              aria-pressed={language === 'id'}
               onClick={() => setLanguage('id')}
               className={`min-h-[40px] rounded-full py-1.5 text-xs font-medium transition-colors lg:min-h-[34px] ${
-                language === 'id' ? 'bg-active-pill text-active-ink' : 'text-muted-subtle hover:text-ink'
+                language === 'id'
+                  ? 'bg-active-pill text-active-ink'
+                  : 'text-muted-subtle hover:text-ink'
               }`}
             >
               {t.indonesia}
@@ -315,10 +409,54 @@ export function App() {
     </div>
   );
 
+  const renderToast = () =>
+    toast && (
+      <div
+        role="status"
+        aria-live="polite"
+        className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-full border border-hairline bg-elevated px-4 py-2 text-xs font-medium text-ink lg:bottom-6 lg:left-auto lg:right-6 lg:translate-x-0"
+      >
+        <span
+          className={`h-2 w-2 shrink-0 rounded-full ${
+            toast.tone === 'warning' ? 'bg-coral' : 'bg-tier-a'
+          }`}
+          aria-hidden="true"
+        />
+        <span className="truncate">{toast.message}</span>
+        <button
+          type="button"
+          aria-label={t.dismiss}
+          onClick={dismissToast}
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted hover:bg-subtle hover:text-ink"
+        >
+          <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+        </button>
+      </div>
+    );
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-canvas text-ink">
+        <header className="mx-auto flex h-[76px] w-full max-w-[1200px] items-center justify-between px-4 md:px-6 lg:h-[82px]">
+          <BrandLogo />
+        </header>
+        <main className="mx-auto flex w-full max-w-[1200px] justify-center px-4 py-12 md:px-6">
+          <div
+            role="status"
+            aria-live="polite"
+            className="w-full max-w-[560px] rounded-2xl border border-hairline bg-surface p-6 text-center text-sm text-muted md:rounded-3xl"
+          >
+            {t.loadingLibrary}
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   if (!data) {
     return (
       <div className="min-h-screen bg-canvas text-ink">
-        <header className="mx-auto flex h-[68px] w-full max-w-[1200px] items-center justify-between px-4 md:h-[82px] md:px-6">
+        <header className="mx-auto flex h-[76px] w-full max-w-[1200px] items-center justify-between px-4 md:px-6 lg:h-[82px]">
           <BrandLogo />
           <div ref={settingsMenuRef} className="relative">
             <button
@@ -341,18 +479,27 @@ export function App() {
             lang={language}
             fsaSupported={fsaSupported}
             error={null}
+            retainedWorkingCopy={retainedWorkingCopy}
             onOpenFile={() => void openFile()}
             onCreateFile={() => void createFile()}
+            onImportFile={() => void importFile()}
             onLoadExample={loadExample}
+            onResumeRetained={resumeRetainedSession}
+            onDownloadRetainedBackup={() => {
+              downloadRetainedBackup();
+              showToast(t.backupDownloadedToast);
+            }}
+            onDiscardRetained={discardRetainedSession}
           />
         </main>
+        {renderToast()}
       </div>
     );
   }
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
-      <header className="mx-auto flex h-[68px] w-full max-w-[1200px] items-center justify-between gap-2 px-4 md:h-[82px] md:px-6 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center">
+      <header className="mx-auto flex h-[76px] w-full max-w-[1200px] items-center justify-between gap-2 px-4 md:px-6 lg:grid lg:h-[82px] lg:grid-cols-[1fr_auto_1fr] lg:items-center">
         <div className="min-w-0 shrink-0 lg:justify-self-start">
           <BrandLogo />
         </div>
@@ -367,6 +514,7 @@ export function App() {
               <button
                 key={tab.id}
                 type="button"
+                aria-current={active ? 'page' : undefined}
                 onClick={() => setActiveTab(tab.id)}
                 className={`h-10 whitespace-nowrap rounded-full px-5 text-sm font-medium transition-colors ${
                   active ? 'bg-active-pill text-active-ink' : 'text-muted hover:text-ink'
@@ -388,8 +536,11 @@ export function App() {
               onClick={() => setOpenMenu((cur) => (cur === 'file' ? null : 'file'))}
               className="flex h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-hairline bg-elevated text-sm font-medium text-ink transition-colors hover:bg-subtle sm:w-auto sm:gap-2 sm:px-3.5 lg:h-10"
             >
-              <span className={`h-2.5 w-2.5 shrink-0 rounded-full sm:h-2 sm:w-2 ${STATUS_DOT_CLASS[saveStatus]}`} />
-              <span className="hidden whitespace-nowrap sm:inline">{statusLabel}</span>
+              <span
+                className={`h-2.5 w-2.5 shrink-0 rounded-full sm:h-2 sm:w-2 ${STATUS_DOT_CLASS[saveStatus]}`}
+                aria-hidden="true"
+              />
+              <span className="hidden whitespace-nowrap sm:inline">{statusCompactLabel}</span>
               <ChevronDown className="hidden h-4 w-4 text-muted sm:block" strokeWidth={1.75} />
             </button>
 
@@ -403,6 +554,7 @@ export function App() {
                   <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
                     <span
                       className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT_CLASS[saveStatus]}`}
+                      aria-hidden="true"
                     />
                     <span className="truncate">{statusDetailLabel}</span>
                   </div>
@@ -416,7 +568,9 @@ export function App() {
                     role="menuitem"
                     onClick={() => {
                       setOpenMenu(null);
-                      void retrySave();
+                      void retrySave().then((ok) => {
+                        if (ok) showToast(t.savedToDiskToast);
+                      });
                     }}
                     className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-ink transition-colors hover:bg-subtle lg:min-h-[38px]"
                   >
@@ -429,7 +583,7 @@ export function App() {
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    downloadBackup();
+                    handleDownloadBackupWithToast();
                     setOpenMenu(null);
                   }}
                   className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-ink transition-colors hover:bg-subtle lg:min-h-[38px]"
@@ -469,6 +623,7 @@ export function App() {
           <button
             type="button"
             aria-label={hidePrices ? t.showPrices : t.hidePrices}
+            aria-pressed={hidePrices}
             onClick={toggleHidePrices}
             className="flex h-11 w-11 items-center justify-center rounded-full border border-hairline bg-elevated text-muted transition-colors hover:text-ink lg:h-10 lg:w-10"
           >
@@ -505,7 +660,7 @@ export function App() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1200px] px-4 pb-28 pt-2 md:px-6 lg:pb-16">
+      <main className="mx-auto w-full max-w-[1200px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] pt-2 md:px-6 lg:pb-16">
         {renderRecoveryBanner()}
 
         {activeTab === 'overview' && (
@@ -546,7 +701,7 @@ export function App() {
 
       <nav
         aria-label={t.primaryNav}
-        className="fixed bottom-3 left-1/2 z-30 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-1 rounded-full border border-hairline bg-elevated p-1.5 lg:hidden"
+        className="fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] left-1/2 z-30 flex w-fit max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-1 rounded-full border border-hairline bg-elevated p-1.5 lg:hidden"
       >
         {tabs.map((tab) => {
           const active = activeTab === tab.id;
@@ -555,6 +710,7 @@ export function App() {
             <button
               key={tab.id}
               type="button"
+              aria-current={active ? 'page' : undefined}
               onClick={() => setActiveTab(tab.id)}
               className={`flex min-h-[48px] min-w-[78px] flex-col items-center justify-center gap-0.5 rounded-full px-4 py-1.5 text-[11px] font-medium leading-tight transition-colors ${
                 active ? 'bg-active-pill text-active-ink' : 'text-muted hover:text-ink'
@@ -566,6 +722,8 @@ export function App() {
           );
         })}
       </nav>
+
+      {renderToast()}
 
       <VocabularyManagerModal
         open={vocabModalOpen}
@@ -595,8 +753,10 @@ export function App() {
         data={data}
         lang={language}
         onClose={() => setAiSyncOpen(false)}
-        onDownloadJson={downloadBackup}
-        onApplyData={replaceData}
+        onApplyData={(nextData) => {
+          replaceData(nextData);
+          showToast(t.aiSyncAppliedToast);
+        }}
       />
 
       <SafeCloseModal
@@ -605,18 +765,24 @@ export function App() {
         saveStatus={saveStatus}
         hasFileHandle={hasFileHandle}
         onCancel={() => setSafeCloseOpen(false)}
-        onDownloadBackup={() => downloadBackup()}
+        onDownloadBackup={handleDownloadBackupWithToast}
         onRetrySave={() => {
           void retrySave().then((ok) => {
             if (ok) {
               setSafeCloseOpen(false);
               closeFile();
+              showToast(t.savedToDiskToast);
             }
           });
         }}
-        onDiscardAndContinue={() => {
+        onKeepCopyAndSwitch={() => {
           setSafeCloseOpen(false);
-          closeFile();
+          closeFile({ discardWorkingCopy: false });
+          showToast(t.sessionRetainedToast);
+        }}
+        onDiscardAndClose={() => {
+          setSafeCloseOpen(false);
+          closeFile({ discardWorkingCopy: true });
         }}
       />
     </div>

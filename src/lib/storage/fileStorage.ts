@@ -1,4 +1,5 @@
-import { createEmptyDataFile, normalizeSoftwareEntry } from '../defaults';
+import { createEmptyDataFile, generateDatasetId, normalizeSoftwareEntry } from '../defaults';
+import { assertJsonSizeWithinLimit, parseJsonStrictNoDuplicateKeys } from './jsonSafety';
 import type {
   BacklogStatus,
   CurrencyCode,
@@ -248,6 +249,7 @@ export function createDiskSnapshot(file: File, rawText: string): DiskSnapshot {
     lastModified: typeof file.lastModified === 'number' ? file.lastModified : Date.now(),
     size: typeof file.size === 'number' ? file.size : rawText.length,
     contentHash: computeContentHash(rawText),
+    rawText,
   };
 }
 
@@ -466,9 +468,19 @@ function buildVocabularies(
 }
 
 export function parseAndMigrateGimerraDocument(rawText: string): ParsedMigrationResult {
+  try {
+    assertJsonSizeWithinLimit(rawText);
+  } catch (err) {
+    throw new IncompatibleDocumentError(
+      'invalid_schema',
+      err instanceof Error ? err.message : 'JSON file exceeds safety size limit.',
+      rawText
+    );
+  }
+
   let parsed: unknown;
   try {
-    parsed = JSON.parse(rawText);
+    parsed = parseJsonStrictNoDuplicateKeys(rawText);
   } catch (err) {
     throw new IncompatibleDocumentError(
       'corrupted_json',
@@ -526,8 +538,43 @@ export function parseAndMigrateGimerraDocument(rawText: string): ParsedMigration
     );
   }
 
+  let datasetId: string;
+  if (parsed.datasetId === undefined || parsed.datasetId === null) {
+    datasetId = generateDatasetId();
+  } else if (
+    typeof parsed.datasetId === 'string' &&
+    parsed.datasetId.trim().length > 0 &&
+    parsed.datasetId.length <= 128
+  ) {
+    datasetId = parsed.datasetId.trim();
+  } else {
+    throw new IncompatibleDocumentError(
+      'invalid_schema',
+      'Invalid JSON structure: "datasetId" must be a non-empty string (max 128 chars).',
+      rawText
+    );
+  }
+
+  let revision: number;
+  if (parsed.revision === undefined || parsed.revision === null) {
+    revision = 0;
+  } else if (
+    typeof parsed.revision === 'number' &&
+    Number.isSafeInteger(parsed.revision) &&
+    parsed.revision >= 0
+  ) {
+    revision = parsed.revision;
+  } else {
+    throw new IncompatibleDocumentError(
+      'invalid_schema',
+      'Invalid JSON structure: "revision" must be a non-negative integer.',
+      rawText
+    );
+  }
+
   const warnings: string[] = [];
   const games: GameEntry[] = [];
+  const seenIds = new Set<string>();
   let anyGameMigrated = false;
 
   for (let idx = 0; idx < parsed.games.length; idx += 1) {
@@ -536,6 +583,10 @@ export function parseAndMigrateGimerraDocument(rawText: string): ParsedMigration
         allowMissingId: isLegacy,
         warnings,
       });
+      if (seenIds.has(entry.id)) {
+        throw new Error(`Duplicate game id "${entry.id}" found at index ${idx}.`);
+      }
+      seenIds.add(entry.id);
       if (migrated) anyGameMigrated = true;
       games.push(entry);
     } catch (err) {
@@ -566,6 +617,8 @@ export function parseAndMigrateGimerraDocument(rawText: string): ParsedMigration
 
   const data: GimerraDataFile = {
     schemaVersion: 1,
+    datasetId,
+    revision,
     exportedAt:
       typeof parsed.exportedAt === 'string' && parsed.exportedAt.length > 0
         ? parsed.exportedAt
@@ -652,7 +705,7 @@ export function clearPreservedRecovery(
   }
 }
 
-function parseDraftMeta(raw: string | null, fallbackFileName: string): DraftMeta {
+export function parseDraftMeta(raw: string | null, fallbackFileName: string): DraftMeta {
   const fallback: DraftMeta = {
     fileName: fallbackFileName || 'gimerra-data.json',
     updatedAt: new Date().toISOString(),
@@ -682,6 +735,13 @@ function parseDraftMeta(raw: string | null, fallbackFileName: string): DraftMeta
       lastDiskSize: typeof parsed.lastDiskSize === 'number' ? parsed.lastDiskSize : null,
       lastDiskContentHash:
         typeof parsed.lastDiskContentHash === 'string' ? parsed.lastDiskContentHash : null,
+      datasetId: typeof parsed.datasetId === 'string' ? parsed.datasetId : undefined,
+      revision:
+        typeof parsed.revision === 'number' && Number.isSafeInteger(parsed.revision)
+          ? parsed.revision
+          : undefined,
+      closedForSwitch: Boolean(parsed.closedForSwitch),
+      migratedFromLocalStorage: Boolean(parsed.migratedFromLocalStorage),
     };
   } catch {
     return fallback;
@@ -851,7 +911,7 @@ function openJsonFileViaInput(): Promise<OpenedJsonResult | null> {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.json,application/json';
-    input.style.display = 'none';
+    input.className = 'sr-only';
 
     let settled = false;
     const cleanup = () => {
@@ -896,6 +956,10 @@ function openJsonFileViaInput(): Promise<OpenedJsonResult | null> {
     document.body.appendChild(input);
     input.click();
   });
+}
+
+export function importJsonCopyViaInput(): Promise<OpenedJsonResult | null> {
+  return openJsonFileViaInput();
 }
 
 export async function openJsonFile(): Promise<OpenedJsonResult | null> {
@@ -955,6 +1019,41 @@ export async function readFromFileHandle(handle: FsaFileHandle): Promise<{
   };
 }
 
+async function verifyBaselineUnchanged(
+  handle: FsaFileHandle,
+  expectedSnapshot: DiskSnapshot,
+  stageLabel: 'pre-write' | 'pre-close'
+): Promise<void> {
+  let currentFile: File;
+  let currentRaw: string;
+  try {
+    currentFile = await handle.getFile();
+    currentRaw = await currentFile.text();
+  } catch (err) {
+    if (isPermissionError(err)) {
+      throw new PermissionLostError('denied');
+    }
+    const detail = err instanceof Error && err.message ? `: ${err.message}` : '';
+    throw new Error(
+      `Save aborted (${stageLabel}): unable to verify the current disk file baseline${detail}`
+    );
+  }
+
+  if (currentRaw !== expectedSnapshot.rawText) {
+    throw new ExternalFileConflictError({
+      fileName: handle.name || currentFile.name || 'gimerra-data.json',
+      detectedAt: new Date().toISOString(),
+      externalModified:
+        typeof currentFile.lastModified === 'number' ? currentFile.lastModified : Date.now(),
+      externalSize:
+        typeof currentFile.size === 'number' ? currentFile.size : currentRaw.length,
+      externalRawText: currentRaw,
+      message:
+        'This JSON file was modified outside Gimerra. Reload from disk or overwrite to resolve the conflict.',
+    });
+  }
+}
+
 export async function writeToFileHandle(
   handle: FsaFileHandle,
   data: GimerraDataFile,
@@ -962,7 +1061,11 @@ export async function writeToFileHandle(
 ): Promise<DiskSnapshot> {
   if (typeof handle.queryPermission === 'function') {
     let state = await handle.queryPermission({ mode: 'readwrite' });
-    if (state !== 'granted' && options.requestPermission && typeof handle.requestPermission === 'function') {
+    if (
+      state !== 'granted' &&
+      options.requestPermission &&
+      typeof handle.requestPermission === 'function'
+    ) {
       state = await handle.requestPermission({ mode: 'readwrite' });
     }
     if (state !== 'granted') {
@@ -970,34 +1073,9 @@ export async function writeToFileHandle(
     }
   }
 
+  // Fail closed on baseline reread errors and compare exact raw bytes before creating writable stream.
   if (options.expectedSnapshot && !options.forceOverwrite) {
-    try {
-      const currentFile = await handle.getFile();
-      const currentRaw = await currentFile.text();
-      const currentSnapshot = createDiskSnapshot(currentFile, currentRaw);
-      const changed =
-        currentSnapshot.contentHash !== options.expectedSnapshot.contentHash ||
-        currentSnapshot.size !== options.expectedSnapshot.size ||
-        currentSnapshot.lastModified !== options.expectedSnapshot.lastModified;
-
-      if (changed) {
-        throw new ExternalFileConflictError({
-          fileName: handle.name || currentFile.name || 'gimerra-data.json',
-          detectedAt: new Date().toISOString(),
-          externalModified: currentSnapshot.lastModified,
-          externalSize: currentSnapshot.size,
-          externalRawText: currentRaw,
-          message:
-            'This JSON file was modified outside Gimerra. Reload from disk or overwrite to resolve the conflict.',
-        });
-      }
-    } catch (err) {
-      if (err instanceof ExternalFileConflictError) throw err;
-      if (isPermissionError(err)) {
-        throw new PermissionLostError('denied');
-      }
-      // If reading metadata fails for non-permission reasons, proceed carefully to write.
-    }
+    await verifyBaselineUnchanged(handle, options.expectedSnapshot, 'pre-write');
   }
 
   const serialized = `${JSON.stringify(data, null, 2)}\n`;
@@ -1005,6 +1083,12 @@ export async function writeToFileHandle(
   try {
     writable = await handle.createWritable();
     await writable.write(serialized);
+
+    // Re-check exact raw baseline immediately before committing the staged write.
+    if (options.expectedSnapshot && !options.forceOverwrite) {
+      await verifyBaselineUnchanged(handle, options.expectedSnapshot, 'pre-close');
+    }
+
     await writable.close();
   } catch (err) {
     if (writable && typeof writable.abort === 'function') {
@@ -1014,27 +1098,44 @@ export async function writeToFileHandle(
         // Ignore abort cleanup error.
       }
     }
+    if (err instanceof ExternalFileConflictError || err instanceof PermissionLostError) {
+      throw err;
+    }
     if (isPermissionError(err)) {
       throw new PermissionLostError('denied');
     }
     throw err instanceof Error ? err : new Error('Failed to write JSON file to disk.');
   }
 
+  // Verify exact persisted disk bytes after close so "Saved to disk" is never reported falsely.
+  let verifiedFile: File;
+  let verifiedRaw: string;
   try {
-    const writtenFile = await handle.getFile();
-    return {
-      lastModified:
-        typeof writtenFile.lastModified === 'number' ? writtenFile.lastModified : Date.now(),
-      size: typeof writtenFile.size === 'number' ? writtenFile.size : serialized.length,
-      contentHash: computeContentHash(serialized),
-    };
-  } catch {
-    return {
-      lastModified: Date.now(),
-      size: serialized.length,
-      contentHash: computeContentHash(serialized),
-    };
+    verifiedFile = await handle.getFile();
+    verifiedRaw = await verifiedFile.text();
+  } catch (err) {
+    if (isPermissionError(err)) {
+      throw new PermissionLostError('denied');
+    }
+    const detail = err instanceof Error && err.message ? `: ${err.message}` : '';
+    throw new Error(
+      `Disk write verification failed: could not reread the saved file${detail}`
+    );
   }
+
+  if (verifiedRaw !== serialized) {
+    throw new Error(
+      'Disk write verification failed: saved file contents do not match expected JSON.'
+    );
+  }
+
+  return {
+    lastModified:
+      typeof verifiedFile.lastModified === 'number' ? verifiedFile.lastModified : Date.now(),
+    size: typeof verifiedFile.size === 'number' ? verifiedFile.size : verifiedRaw.length,
+    contentHash: computeContentHash(verifiedRaw),
+    rawText: verifiedRaw,
+  };
 }
 
 export async function createNewJsonFile(
@@ -1053,6 +1154,32 @@ export async function createNewJsonFile(
         suggestedName: 'gimerra-data.json',
         types: JSON_PICKER_TYPES,
       });
+
+      // Refuse to overwrite a non-empty existing file during "Create new file".
+      let existingFile: File | null = null;
+      try {
+        existingFile = await handle.getFile();
+      } catch (readErr) {
+        if (isPermissionError(readErr)) {
+          throw new PermissionLostError('denied');
+        }
+        // Newly picked handles may throw NotFoundError before first write on some browsers.
+        const name = (readErr as { name?: unknown } | null)?.name;
+        if (name !== 'NotFoundError') {
+          throw readErr instanceof Error
+            ? readErr
+            : new Error('Unable to inspect selected target file.');
+        }
+      }
+      if (existingFile) {
+        const existingRaw = await existingFile.text();
+        if (existingRaw.trim().length > 0) {
+          throw new Error(
+            'Selected file already contains data. Choose a new empty filename or use Open to load it.'
+          );
+        }
+      }
+
       const snapshot = await writeToFileHandle(handle, fresh, { forceOverwrite: true });
       return {
         data: fresh,
@@ -1106,6 +1233,8 @@ export function downloadBackupJson(
 export function createExampleDataFile(): GimerraDataFile {
   return {
     schemaVersion: 1,
+    datasetId: 'ds_gimerra_example_v1',
+    revision: 0,
     exportedAt: new Date().toISOString(),
     settings: {
       currency: 'IDR',

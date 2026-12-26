@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Plus, Search, Sparkles, X } from 'lucide-react';
+import { Pencil, Plus, Search, Sparkles, X } from 'lucide-react';
 import { formatPrice, needsAiFill } from '../../lib/defaults';
 import {
   getBacklogStatusLabel,
@@ -255,8 +255,12 @@ export function LibraryView({
 
   if (games.length === 0) {
     return (
-      <div className="space-y-4 md:space-y-5">
-        <h1 className="text-[20px] font-bold leading-snug tracking-tight text-ink">{t.library}</h1>
+      <div>
+        <div className="mb-3 flex items-center justify-between gap-3 lg:h-[26px]">
+          <h1 className="text-[20px] font-semibold leading-[26px] tracking-[-0.025em] text-ink">
+            {t.library}
+          </h1>
+        </div>
         <section className="rounded-2xl border border-hairline bg-surface px-6 py-16 text-center md:rounded-3xl">
           <p className="text-base font-semibold text-ink">{t.noGamesYet}</p>
           <div className="mt-5 flex justify-center">
@@ -275,13 +279,15 @@ export function LibraryView({
   }
 
   return (
-    <div className="space-y-4 md:space-y-5">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-[20px] font-bold leading-snug tracking-tight text-ink">{t.library}</h1>
+    <div>
+      <div className="mb-3 flex items-center justify-between gap-3 lg:h-[26px]">
+        <h1 className="text-[20px] font-semibold leading-[26px] tracking-[-0.025em] text-ink">
+          {t.library}
+        </h1>
       </div>
 
       {/* Toolbar & Filters */}
-      <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
+      <section className="rounded-2xl border border-hairline bg-surface p-4 md:rounded-3xl md:p-5">
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
           {/* Search */}
           <div className="relative flex-1">
@@ -456,7 +462,7 @@ export function LibraryView({
 
       {/* Filtered empty state */}
       {filteredGames.length === 0 ? (
-        <section className="rounded-2xl border border-hairline bg-surface px-6 py-12 text-center md:rounded-3xl">
+        <section className="mt-4 rounded-2xl border border-hairline bg-surface px-6 py-12 text-center md:rounded-3xl">
           <p className="text-sm font-medium text-muted">{t.noGamesMatch}</p>
           <div className="mt-4 flex justify-center">
             <button
@@ -471,10 +477,11 @@ export function LibraryView({
         </section>
       ) : (
         <>
-          {/* Desktop pure-typography table */}
-          <section className="hidden overflow-hidden rounded-3xl border border-hairline bg-surface md:block">
+          {/* Desktop pure-typography table with native row & button semantics */}
+          <section className="mt-4 hidden overflow-hidden rounded-3xl border border-hairline bg-surface md:block">
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left">
+                <caption className="sr-only">{t.library}</caption>
                 <thead>
                   <tr className="border-b border-hairline text-xs font-medium text-muted">
                     <th scope="col" className="px-5 py-3.5">
@@ -498,8 +505,11 @@ export function LibraryView({
                     <th scope="col" className="px-3 py-3.5">
                       {t.colStore}
                     </th>
-                    <th scope="col" className="px-5 py-3.5 text-right">
+                    <th scope="col" className="px-3 py-3.5 text-right">
                       {t.colPrice}
+                    </th>
+                    <th scope="col" className="w-14 px-3 py-3.5 text-right">
+                      <span className="sr-only">{t.editGameTitle}</span>
                     </th>
                   </tr>
                 </thead>
@@ -511,22 +521,17 @@ export function LibraryView({
                     return (
                       <tr
                         key={game.id}
-                        tabIndex={0}
-                        role="button"
-                        onClick={() => onSelectGame(game)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault();
-                            onSelectGame(game);
-                          }
-                        }}
-                        className="h-[52px] cursor-pointer transition-colors hover:bg-subtle/60 focus-visible:bg-subtle/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink"
+                        className="h-[52px] transition-colors hover:bg-subtle/60"
                       >
-                        <td className="max-w-[240px] px-5 py-3">
-                          <span className="block truncate text-sm font-semibold text-ink">
+                        <th scope="row" className="max-w-[240px] px-5 py-3 font-semibold text-ink">
+                          <button
+                            type="button"
+                            onClick={() => onSelectGame(game)}
+                            className="block max-w-full truncate rounded text-left text-sm font-semibold text-ink transition-colors hover:underline"
+                          >
                             {game.name}
-                          </span>
-                        </td>
+                          </button>
+                        </th>
                         <td className="px-3 py-3">
                           <StatusPill status={game.backlogStatus} lang={lang} />
                         </td>
@@ -572,8 +577,18 @@ export function LibraryView({
                         <td className="whitespace-nowrap px-3 py-3 text-xs text-muted">
                           {game.gameStore}
                         </td>
-                        <td className="tabular-nums-clean whitespace-nowrap px-5 py-3 text-right text-sm font-medium text-ink">
+                        <td className="tabular-nums-clean whitespace-nowrap px-3 py-3 text-right text-sm font-medium text-ink">
                           {formatPrice(game.boughtPrice, currency, hidePrices)}
+                        </td>
+                        <td className="px-3 py-3 text-right">
+                          <button
+                            type="button"
+                            aria-label={`${t.editGameTitle}: ${game.name}`}
+                            onClick={() => onSelectGame(game)}
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-hairline bg-elevated text-muted transition-colors hover:bg-subtle hover:text-ink"
+                          >
+                            <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          </button>
                         </td>
                       </tr>
                     );
@@ -584,21 +599,35 @@ export function LibraryView({
           </section>
 
           {/* Mobile cards */}
-          <div className="space-y-4 md:hidden">
+          <div className="mt-4 space-y-4 md:hidden">
             {filteredGames.map((game) => (
-              <button
+              <article
                 key={game.id}
-                type="button"
-                onClick={() => onSelectGame(game)}
-                className="block min-h-[56px] w-full rounded-2xl border border-hairline bg-surface p-5 text-left transition-colors hover:bg-subtle/40 active:bg-subtle/60"
+                className="min-h-[56px] w-full rounded-2xl border border-hairline bg-surface p-4 text-left"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <h3 className="min-w-0 flex-1 text-sm font-semibold leading-snug text-ink">
-                    {game.name}
-                  </h3>
-                  <span className="tabular-nums-clean shrink-0 text-sm font-semibold text-ink">
-                    {formatPrice(game.boughtPrice, currency, hidePrices)}
-                  </span>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-sm font-semibold leading-snug text-ink">
+                      <button
+                        type="button"
+                        onClick={() => onSelectGame(game)}
+                        className="max-w-full rounded text-left text-sm font-semibold leading-snug text-ink hover:underline"
+                      >
+                        {game.name}
+                      </button>
+                    </h3>
+                    <span className="tabular-nums-clean mt-0.5 block text-sm font-semibold text-ink">
+                      {formatPrice(game.boughtPrice, currency, hidePrices)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`${t.editGameTitle}: ${game.name}`}
+                    onClick={() => onSelectGame(game)}
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-hairline bg-elevated text-muted transition-colors hover:bg-subtle hover:text-ink"
+                  >
+                    <Pencil className="h-4 w-4" strokeWidth={1.75} />
+                  </button>
                 </div>
 
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
@@ -619,14 +648,14 @@ export function LibraryView({
                     {game.category.map((tag) => (
                       <span
                         key={tag}
-                        className="inline-flex items-center rounded-full bg-subtle px-2 py-0.5 text-xs text-muted"
+                        className="inline-flex items-center rounded-full bg-subtle px-2 py-0.5 text-xs text-muted-subtle"
                       >
                         {tag}
                       </span>
                     ))}
                   </div>
                 )}
-              </button>
+              </article>
             ))}
           </div>
         </>

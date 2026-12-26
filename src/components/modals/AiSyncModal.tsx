@@ -14,10 +14,16 @@ import {
 } from 'lucide-react';
 import { applyApprovedFills } from '../../lib/aiSync/applyMerge';
 import { computeAiSyncDiff, type AiSyncDiffReport } from '../../lib/aiSync/diffEngine';
-import { buildLlmSyncPrompt } from '../../lib/aiSync/promptBuilder';
+import {
+  buildAiSyncExportPayload,
+  buildLlmSyncPrompt,
+  createAiSyncSession,
+} from '../../lib/aiSync/promptBuilder';
 import { needsAiFill } from '../../lib/defaults';
 import { getStrings } from '../../lib/i18n';
-import type { GimerraDataFile, Language } from '../../types/game';
+import { downloadRawRecoveryFile } from '../../lib/storage/fileStorage';
+import type { AiSyncMetadata, GimerraDataFile, Language } from '../../types/game';
+import { AccessibleDialog } from '../AccessibleDialog';
 import { PriorityBadge } from '../TierBadge';
 
 export interface AiSyncModalProps {
@@ -25,7 +31,6 @@ export interface AiSyncModalProps {
   data: GimerraDataFile;
   lang: Language;
   onClose: () => void;
-  onDownloadJson: () => void;
   onApplyData: (nextData: GimerraDataFile) => void;
 }
 
@@ -46,10 +51,7 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
     const textarea = document.createElement('textarea');
     textarea.value = text;
     textarea.setAttribute('readonly', '');
-    textarea.style.position = 'fixed';
-    textarea.style.left = '-9999px';
-    textarea.style.top = '0';
-    textarea.style.opacity = '0';
+    textarea.className = 'sr-only';
     document.body.appendChild(textarea);
     textarea.focus();
     textarea.select();
@@ -66,11 +68,11 @@ export function AiSyncModal({
   data,
   lang,
   onClose,
-  onDownloadJson,
   onApplyData,
 }: AiSyncModalProps) {
   const t = getStrings(lang);
   const [step, setStep] = useState<SyncStep>(1);
+  const [session, setSession] = useState<AiSyncMetadata | null>(null);
   const [pastedJson, setPastedJson] = useState('');
   const [report, setReport] = useState<AiSyncDiffReport | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +82,8 @@ export function AiSyncModal({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const dataRef = useRef(data);
+  dataRef.current = data;
 
   const clearCopyTimer = useCallback(() => {
     if (copyTimerRef.current !== null) {
@@ -91,6 +95,7 @@ export function AiSyncModal({
   const resetState = useCallback(() => {
     clearCopyTimer();
     setStep(1);
+    setSession(createAiSyncSession(dataRef.current));
     setPastedJson('');
     setReport(null);
     setError(null);
@@ -103,29 +108,28 @@ export function AiSyncModal({
   }, [clearCopyTimer]);
 
   useEffect(() => {
-    resetState();
+    if (open) {
+      resetState();
+    }
     return () => {
       clearCopyTimer();
     };
   }, [open, resetState, clearCopyTimer]);
 
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose]);
+  const activeSession = session ?? createAiSyncSession(data);
+  const sessionIsStale =
+    session !== null &&
+    (session.datasetId !== data.datasetId || session.baseRevision !== data.revision);
 
   const gamesNeedFillCount = useMemo(
     () => data.games.filter(needsAiFill).length,
     [data.games]
   );
 
-  const promptOnly = useMemo(() => buildLlmSyncPrompt(data, false), [data]);
+  const promptOnly = useMemo(
+    () => buildLlmSyncPrompt(data, false, activeSession),
+    [data, activeSession]
+  );
 
   const knownExp = useMemo(
     () => new Set(data.vocabularies.experiences),
@@ -165,7 +169,12 @@ export function AiSyncModal({
   }, [report, data.games, knownExp, knownCat, approvedExp, approvedCat]);
 
   const handleCopy = async (kind: Exclude<CopiedKind, null>) => {
-    const payload = kind === 'bundle' ? buildLlmSyncPrompt(data, true) : promptOnly;
+    const currentSession = session ?? createAiSyncSession(data);
+    if (!session) setSession(currentSession);
+    const payload =
+      kind === 'bundle'
+        ? buildLlmSyncPrompt(data, true, currentSession)
+        : buildLlmSyncPrompt(data, false, currentSession);
     const ok = await copyTextToClipboard(payload);
     if (!ok) return;
 
@@ -177,6 +186,16 @@ export function AiSyncModal({
     }, 1800);
   };
 
+  const handleDownloadTaggedJson = () => {
+    const currentSession = session ?? createAiSyncSession(data);
+    if (!session) setSession(currentSession);
+    const payload = buildAiSyncExportPayload(data, currentSession);
+    downloadRawRecoveryFile(
+      `${JSON.stringify(payload, null, 2)}\n`,
+      `gimerra-ai-sync-rev-${currentSession.baseRevision}.json`
+    );
+  };
+
   const analyzeJson = (rawText: string) => {
     if (!rawText.trim()) {
       setReport(null);
@@ -185,7 +204,7 @@ export function AiSyncModal({
     }
 
     try {
-      const diff = computeAiSyncDiff(data, rawText);
+      const diff = computeAiSyncDiff(data, rawText, activeSession);
       setReport(diff);
       setError(null);
       setApprovedExp(new Set());
@@ -246,12 +265,18 @@ export function AiSyncModal({
 
   const handleApply = () => {
     if (!report || applicableFillCount === 0) return;
-    const nextData = applyApprovedFills(data, report, approvedExp, approvedCat);
-    onApplyData(nextData);
-    onClose();
+    try {
+      const nextData = applyApprovedFills(data, report, approvedExp, approvedCat);
+      if (nextData === data) {
+        setError(t.noFillsFound);
+        return;
+      }
+      onApplyData(nextData);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.invalidJsonError);
+    }
   };
-
-  if (!open) return null;
 
   const newTagTotal = report ? report.newExperiences.length + report.newCategories.length : 0;
   const hasNewTags = newTagTotal > 0;
@@ -261,60 +286,77 @@ export function AiSyncModal({
       : `Apply ${applicableFillCount} Approved Fills`;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
+    <AccessibleDialog
+      open={open}
+      onClose={onClose}
+      labelledBy="ai-sync-modal-title"
+      maxWidthClass="max-w-3xl"
+      panelClassName="flex max-h-[90vh] flex-col rounded-2xl border border-hairline bg-surface md:rounded-3xl"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="ai-sync-modal-title"
-        className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-2xl border border-hairline bg-surface md:rounded-3xl"
-      >
-        {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-hairline p-5">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-5 w-5 shrink-0 text-ink" strokeWidth={1.75} />
-              <h2 id="ai-sync-modal-title" className="truncate text-lg font-bold tracking-tight text-ink">
-                {t.aiSyncTitle}
-              </h2>
-            </div>
-            <div className="mt-3 inline-flex flex-wrap rounded-full border border-hairline bg-subtle p-1">
-              <button
-                type="button"
-                onClick={() => setStep(1)}
-                className={`min-h-[38px] rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:text-sm lg:min-h-[34px] ${
-                  step === 1 ? 'bg-active-pill text-active-ink' : 'text-muted-subtle hover:text-ink'
-                }`}
-              >
-                {t.step1Export}
-              </button>
-              <button
-                type="button"
-                onClick={() => setStep(2)}
-                className={`min-h-[38px] rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:text-sm lg:min-h-[34px] ${
-                  step === 2 ? 'bg-active-pill text-active-ink' : 'text-muted-subtle hover:text-ink'
-                }`}
-              >
-                {t.step2Import}
-              </button>
-            </div>
+      {/* Header */}
+      <div className="flex items-start justify-between gap-4 border-b border-hairline p-4 md:p-5">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-5 w-5 shrink-0 text-ink" strokeWidth={1.75} />
+            <h2 id="ai-sync-modal-title" className="truncate text-[16px] font-semibold tracking-tight text-ink">
+              {t.aiSyncTitle}
+            </h2>
           </div>
+          <div
+            role="tablist"
+            aria-label={t.aiSyncTitle}
+            className="mt-3 inline-flex flex-wrap rounded-full border border-hairline bg-subtle p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={step === 1}
+              onClick={() => setStep(1)}
+              className={`min-h-[40px] rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:text-sm lg:min-h-[34px] ${
+                step === 1 ? 'bg-active-pill text-active-ink' : 'text-muted-subtle hover:text-ink'
+              }`}
+            >
+              {t.step1Export}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={step === 2}
+              onClick={() => setStep(2)}
+              className={`min-h-[40px] rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:text-sm lg:min-h-[34px] ${
+                step === 2 ? 'bg-active-pill text-active-ink' : 'text-muted-subtle hover:text-ink'
+              }`}
+            >
+              {t.step2Import}
+            </button>
+          </div>
+        </div>
 
+        <button
+          type="button"
+          aria-label={t.cancel}
+          onClick={onClose}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-hairline bg-elevated text-muted transition-colors hover:bg-subtle hover:text-ink lg:h-10 lg:w-10"
+        >
+          <X className="h-4 w-4" strokeWidth={1.75} />
+        </button>
+      </div>
+
+      {sessionIsStale && (
+        <div
+          role="alert"
+          className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-subtle px-4 py-3 text-xs text-ink md:mx-5"
+        >
+          <span>{t.aiSyncStaleWarning}</span>
           <button
             type="button"
-            aria-label={t.cancel}
-            onClick={onClose}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-hairline bg-elevated text-muted transition-colors hover:bg-subtle hover:text-ink lg:h-10 lg:w-10"
+            onClick={resetState}
+            className="min-h-[36px] rounded-full border border-hairline bg-elevated px-3 font-medium text-ink hover:bg-surface"
           >
-            <X className="h-4 w-4" strokeWidth={1.75} />
+            {t.step1Export}
           </button>
         </div>
+      )}
 
         {/* Body */}
         {step === 1 ? (
@@ -341,11 +383,8 @@ export function AiSyncModal({
                     </p>
                   </div>
                 </div>
-                <span className="rounded-full border border-hairline bg-subtle px-3 py-1 text-xs font-medium text-muted">
-                  <span className="tabular-nums-clean">{data.vocabularies.experiences.length}</span>{' '}
-                  {t.experiences} ·{' '}
-                  <span className="tabular-nums-clean">{data.vocabularies.categories.length}</span>{' '}
-                  {t.categories}
+                <span className="rounded-full border border-hairline bg-subtle px-3 py-1 text-xs font-medium text-muted-subtle tabular-nums-clean">
+                  {t.aiSyncRevisionLabel} {activeSession.baseRevision} · {activeSession.exportId}
                 </span>
               </div>
 
@@ -384,7 +423,7 @@ export function AiSyncModal({
                 </button>
                 <button
                   type="button"
-                  onClick={onDownloadJson}
+                  onClick={handleDownloadTaggedJson}
                   className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-hairline bg-elevated px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-subtle sm:text-sm lg:min-h-[40px]"
                 >
                   <Download className="h-4 w-4" strokeWidth={1.75} />
@@ -755,7 +794,6 @@ export function AiSyncModal({
             </div>
           </>
         )}
-      </div>
-    </div>
+    </AccessibleDialog>
   );
 }

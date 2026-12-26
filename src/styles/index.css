@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: light;
   --bg-canvas: #F6F7F9;
   --bg-surface: #FFFFFF;
   --bg-elevated: #FFFFFF;
@@ -14,6 +15,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --bg-canvas: #0F1115;
   --bg-surface: #171A21;
   --bg-elevated: #1E222B;
@@ -68,6 +70,26 @@
     -webkit-font-smoothing: antialiased;
   }
 
+  body:has([data-gimerra-dialog="true"]) {
+    overflow: hidden;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  a[href],
+  select:not(:disabled),
+  summary,
+  label[for] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled,
+  textarea:disabled {
+    cursor: not-allowed;
+  }
+
   :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
     outline: 2px solid var(--color-ink);
     outline-offset: 2px;
@@ -76,4 +98,66 @@
 
 .tabular-nums-clean {
   font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* CSP-safe native <meter> bars (zero inline styles) */
+.gimerra-meter {
+  --meter-fill: var(--color-tier-a);
+  display: block;
+  appearance: none;
+  -webkit-appearance: none;
+  background: var(--bg-subtle);
+  border: 0;
+  border-radius: 9999px;
+  overflow: hidden;
+}
+
+.gimerra-meter::-webkit-meter-bar {
+  background: var(--bg-subtle);
+  border: 0;
+  border-radius: 9999px;
+  height: 100%;
+}
+
+.gimerra-meter::-webkit-meter-optimum-value {
+  background: var(--meter-fill);
+  border-radius: 9999px;
+  transition: width 250ms ease;
+}
+
+.gimerra-meter::-moz-meter-bar {
+  background: var(--meter-fill);
+  border-radius: 9999px;
+}
+
+.gimerra-meter-tier-a {
+  --meter-fill: #34D399;
+}
+
+.gimerra-meter-tier-s {
+  --meter-fill: #FDE047;
+}
+
+.gimerra-meter-tier-b {
+  --meter-fill: #38BDF8;
+}
+
+.gimerra-meter-tier-c {
+  --meter-fill: #D6C2AE;
+}
+
+.gimerra-meter-tier-d {
+  --meter-fill: #FDA4AF;
+}
+
+.gimerra-meter-coral {
+  --meter-fill: #FF8A4C;
+}
+
+.gimerra-meter-muted {
+  --meter-fill: var(--text-muted);
+}
+
+.gimerra-meter-active {
+  --meter-fill: var(--bg-active-pill);
 }

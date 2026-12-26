@@ -1,5 +1,7 @@
 {
   "schemaVersion": 1,
+  "datasetId": "ds_gimerra_example_v1",
+  "revision": 0,
   "exportedAt": "2026-12-24T09:00:00Z",
   "settings": {
     "currency": "IDR"

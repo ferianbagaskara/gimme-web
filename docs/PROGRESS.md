@@ -8,36 +8,48 @@
 - **Play Priority (`P1–P5`) Separation:** Migrated `Play Priority` off `S/A/B/C/D` onto quiet hairline `P1–P5` queue pills with status dots while keeping solid semantic tier pills exclusively for `My Rating`.
 - **README Rewrite & Storage Doc Split:** Rewrote `README.md` in user-focused English and moved storage/recovery implementation details to `docs/STORAGE_AND_RECOVERY.md`.
 
-## Erra UI/UX Alignment (2026-12-26)
-Aligned Gimerra's UI/UX with the approved Erra shared design system while preserving all existing game-library features, JSON schema, AI Sync rules, storage/recovery behavior, price privacy toggle, and Coral-Tangerine branding:
-- **Shared Tokens & Focus (`src/styles/index.css`):** Added `--text-muted-on-subtle` (`#626B79` light / `#9CA3AF` dark), `14px` body baseline, global `:focus-visible` high-contrast outline (`2px solid var(--color-ink)`), and `scroll-padding-bottom: 96px` for mobile dock clearance.
-- **App Shell (`src/App.tsx`):**
-  - `1200px` max-width container including `24px` desktop (`md:px-6`) and `16px` mobile (`px-4`) gutters.
-  - `82px` desktop header (`lg:grid-cols-[1fr_auto_1fr]`) with truly centered `50px` pill nav and `40px` inner tab items.
-  - `40px` desktop header controls; `>= 44px` touch targets below `lg` (`1024px`).
-  - Compact viewport-clamped File (`w-64`) and Settings (`w-72`) dropdowns with `Escape` focus restoration to triggers.
-  - Floating bottom dock below `1024px` (`lg:hidden`) with icon stacked directly above label.
-- **Views (`OverviewView.tsx`, `LibraryView.tsx`, `InsightsView.tsx`, `WelcomeScreen.tsx`):**
-  - Added `20px` page headings on Overview and Library; matched Insights heading to `20px`.
-  - Set KPI figures to `30px` (`tabular-nums-clean`) across Overview's 4 actual KPIs and Insights' 3 spend KPIs.
-  - Standardized card padding (`20px`), radii (`24px` desktop / `16px` mobile), and gaps (`16–20px`).
-  - Set Library desktop rows to `>= 52px` (`h-[52px]`) with visible `focus-visible` outlines; mobile cards `min-h-[56px]`.
-  - Aligned `WelcomeScreen` to `560px` max width.
-- **Modals & Recovery (`GameFormModal.tsx`, `VocabularyManagerModal.tsx`, `SafeCloseModal.tsx`, `AiSyncModal.tsx`, `RecoveryBanner.tsx`):**
-  - Standardized `GameFormModal` and `VocabularyManagerModal` to `max-w-[560px]` with `20px` spacing and `>= 44px` mobile / `40px` desktop controls.
-  - Preserved `AiSyncModal` at `max-w-3xl` for diff review legibility.
-- **Docs Updated:** `DESIGN.md` and `docs/PROGRESS.md`.
+## Erra Family Standard Conformance (2026-12-26)
+Aligned Gimerra with the shared Erra design system, accessibility standards, hardened local storage, direct-file save verification, versioned AI Sync, strict production CSP, and real verification tooling while preserving all gaming features, Coral-Tangerine (`#FF8A4C`) CTA, Pill Controller logo, IDR display-only currency, Eye privacy toggle, and personal data compatibility:
+
+### Tooling, Typecheck, Lint & Security
+- Fixed `package.json` `typecheck` to check `tsconfig.app.json` and `tsconfig.node.json` directly instead of the references-only root `tsconfig.json`.
+- Added ESLint flat config (`eslint.config.js`, `npm run lint`) and Playwright regression suite (`scripts/browser-regression.mjs`, `npm run test:browser`).
+- Upgraded `vitest` from `3.2.4` to `4.1.12` (targeted compatible fix eliminating the 2 critical `tinypool`/`vitest` advisories and 1 moderate `@vitest/mocker` advisory).
+- `npm audit --omit=dev`: **0 vulnerabilities**. Full `npm audit`: **0 critical, 0 high** (9 dev-only low/moderate advisories in ESLint transitive tooling).
+
+### Storage, IndexedDB Working Copies & Direct-File Save Hardening
+- Added `datasetId` and `revision` to `GimerraDataFile` (`src/types/game.ts`, `src/lib/defaults.ts`, `example-gimerra-data.json`, `validate-gimerra-json.mjs`) with backward-compatible backfill on legacy v1 files.
+- Created `src/lib/storage/jsonSafety.ts` enforcing a 10 MiB UTF-8 size limit and strict duplicate JSON key rejection (including unicode-escaped duplicates).
+- Created `src/lib/storage/workingCopyDb.ts` using app-scoped IndexedDB (`gimerra-working-copy`) with atomic compare-and-swap versioning, `previous`/`recovery`/`legacy-migration-backup` slots, and readback verification.
+- Legacy `localStorage` drafts (`gimerra:draft*` and `gimme:draft*`) migrate only after a verified backup write; migration stops immediately on backup failure and never auto-deletes originals or clears sibling-app storage.
+- Hardened `src/lib/storage/fileStorage.ts`: fail-closed pre-write and pre-close exact raw baseline verification, abort on mismatch, post-write disk byte verification, non-empty file refusal on `createNewJsonFile`, and `importJsonCopyViaInput`.
+- Updated `src/lib/storage/safeStorage.ts` (`gimerra:activeTab`) and `src/hooks/useGimerraStore.ts` (async loading state, CAS conflict tracking, revision incrementing, retained working copy on Close/Switch, clean base URL tab resume, toast notifications).
+
+### Hardened BYO-LLM AI Sync
+- Updated `src/lib/aiSync/{promptBuilder.ts,diffEngine.ts,applyMerge.ts}` and `src/components/modals/AiSyncModal.tsx` with a versioned `aiSync` export contract (`contractVersion: 1`, `datasetId`, `baseRevision`, `exportId`), duplicate key & duplicate game ID rejection, stale-revision guard, bounded tag limits, and full blank-field revalidation at apply time.
+
+### Production CSP, Shared Design System & Accessibility
+- Added build-only strict CSP `<meta>` tag (`default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none';`) and `build.assetsInlineLimit: 0` in `vite.config.ts`.
+- Eliminated all inline styles (`public/boot-fallback.css`, class-based `public/boot-guard.js` with IDB draft export, native `<meter>` bars in `OverviewView.tsx`/`InsightsView.tsx`, SVG `<rect>` Backlog Health bar, `sr-only` clipboard fallback in `AiSyncModal.tsx`, CSS dialog scroll lock).
+- Updated `src/styles/index.css` with `color-scheme: light/dark`, pointer cursor rules on enabled interactive controls, `scroll-padding-bottom`, and high-contrast `:focus-visible` outlines.
+- Created `src/components/AccessibleDialog.tsx` (focus trap, pre-commit trigger focus capture & restoration, `Escape` dismissal) and migrated `GameFormModal`, `VocabularyManagerModal`, `AiSyncModal`, and `SafeCloseModal`.
+- Standardized `WelcomeScreen` (Open / Create / Import JSON copy / Load example + retained session Resume card), `76px/82px` header, centered `50px` desktop pill dock (`40px` tabs, `aria-current="page"`), `aria-pressed` on toggles, native Library table semantics (`<caption>`, `<th scope="row"><button>`, explicit Edit column), mobile `<article>` cards, `20px/600` page titles, `16px/600` section headings, `24px/30px` KPI figures, desktop KPI row aligned at `y=128px` (`min-h-[156px]`), `16px/20px` padding, `16px` gaps, and adaptive file status pill with safe-area floating mobile dock.
+- Updated `RecoveryBanner.tsx` so `permissionLost` renders independently of `conflictState`.
+- Updated `DESIGN.md`, `PRD.md`, `AGENTS.md`, `README.md`, `docs/STORAGE_AND_RECOVERY.md`, and `.agents/skills/{gimerra-local-json,gimerra-llm-sync,ui-unslop,gimerra-verify}/SKILL.md`.
 
 ## Verification Summary
-- `npm.cmd test`: 3 test files, 42/42 tests passed.
-- `npm.cmd run typecheck`: 0 errors.
-- `npm.cmd run check:slop`: 30 files scanned, 0 violations.
+- `npm.cmd run typecheck`: 0 errors (`tsconfig.app.json` + `tsconfig.node.json`).
+- `npm.cmd run lint`: 0 errors, 0 warnings.
+- `npm.cmd test`: 3 test files, **48/48 passed** (Vitest 4.1.12).
 - `npm.cmd run check:json`: valid (`example-gimerra-data.json`, 4 entries).
-- `npm.cmd run build`: succeeded (`index-C9CPqHOo.css` 54.02 kB, `index-D_i7OFRz.js` 404.48 kB).
-- Headless Chromium QA (`320`, `390`, `768`, `1440` × Light/Dark + old-browser storage/recovery): **123/123 passed, 0 failed** (zero runtime/console errors).
-  - Verified fixes during QA: eliminated `320px` header overflow (`340px` → `320px`) via tighter `< sm` `BrandLogo` scaling and icon-only `44×44px` file-status button; clamped mobile File and Settings dropdowns to viewport gutters (`left-4 right-4 top-[72px]`); moved `role="dialog"` onto the inner `560px` panel of `VocabularyManagerModal`.
+- `npm.cmd run check:slop`: 33 files scanned, 0 violations.
+- `npm.cmd run build`: succeeded (`index-tHmCDe7-.css` 40.89 kB, `index-Ddqrt0bD.js` 435.66 kB, CSP injected cleanly).
+- Inline style scan (`src/`, `public/`, `index.html`): `INLINE_STYLE_HITS=0`.
+- `npm.cmd run test:browser`: **154/154 passed, 0 failed** (320/390/768/960/1440px × Light/Dark, zero console/page/CSP errors, keyboard focus trap/restore, native table semantics, refresh + tab restore + clean URL, legacy `gimme:*` migration + sibling storage isolation, corrupted/future schema recovery, mocked FSA denied permission/baseline read error/conflict, hardened AI Sync rejections + approved blank-only merge, Close/Switch retention).
+- `npm.cmd audit --omit=dev`: **0 vulnerabilities**. `npm.cmd audit`: **0 critical, 0 high, 9 dev-only (2 low, 7 moderate)** in ESLint transitive tooling.
 
 ## Remaining Limitations
-- `FileSystemFileHandle` cannot be serialized reliably across reloads in Gimerra's current persistence model; users re-link disk files after a full reload.
+- `FileSystemFileHandle` cannot be serialized reliably across full page reloads; users resume from the verified IndexedDB working copy (`Local draft` / `Unsaved changes`) and re-link the disk file when desired.
+- 9 dev-only low/moderate transitive advisories remain in `eslint@9.23.0` (`@eslint/plugin-kit`, `minimatch`, `typescript-eslint`); zero runtime/production dependencies are affected (`npm audit --omit=dev` = 0).
 - No Service Worker / PWA offline caching is enabled.
 - Verification uses headless Chromium on Windows; physical mobile devices, native OS file pickers, Safari/Firefox rendering quirks, and screen-reader output were not manually tested.

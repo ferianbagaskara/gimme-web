@@ -210,7 +210,7 @@ export function RecoveryBanner({
         </div>
       )}
 
-      {permissionLost && !conflictState && (
+      {permissionLost && (
         <div
           role="alert"
           className="rounded-2xl border border-hairline bg-surface p-4 text-sm text-ink"

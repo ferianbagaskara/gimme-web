@@ -17,9 +17,9 @@ Gimerra is a private, local-first game library tracker for your backlog, ratings
 2. Click **Load example library** to explore with sample games.
 
 ### 2. Start with your own library (Desktop Chrome, Edge, or Brave)
-1. Click **Create new file** to save a new `gimerra-data.json` on your computer, or **Open gimerra-data.json** to load an existing one.
-2. Changes auto-save directly to that file while the tab is open.
-3. After a full page reload, Gimerra resumes your **Local draft** until you re-open your file from the file menu (**Close / Switch file** → **Open gimerra-data.json**).
+1. Click **Create new file** to save a new `gimerra-data.json` on your computer, **Open gimerra-data.json** to load and auto-save directly to an existing file, or **Import JSON copy** to load a separate browser copy without linking the original file.
+2. Changes auto-save directly to your linked file while the tab is open, and Gimerra also keeps a local browser working copy in IndexedDB.
+3. After a full page reload, Gimerra safely resumes your **Local draft** and last selected tab until you re-open your disk file (**Close / Switch file** → **Open gimerra-data.json**). If you closed a session while keeping its working copy, the Welcome screen lets you **Resume session** or **Download backup JSON**.
 
 ### 3. Use on Phone, Tablet, Safari, or Firefox
 1. Click **Create new file** or **Open gimerra-data.json** to work locally in browser storage (**Local draft**).
@@ -44,7 +44,7 @@ AI Sync only fills blank **Play Priority** (`P1`–`P5`), **Gameplay Experience*
 
 Gimerra has no server, no login, and no tracking. Everything runs locally in your browser inside your own `gimerra-data.json` file, and nothing is sent over the internet unless you choose to paste or upload your JSON into an external AI tool during AI Sync.
 
-For technical details on `gimerra:*` browser storage, schema migration, conflict handling, and recovery backups, see [Storage, Recovery & Reliability](docs/STORAGE_AND_RECOVERY.md).
+For technical details on IndexedDB working copies, `gimerra:*` browser storage, schema migration, hardened file saves, conflict handling, production CSP, and recovery backups, see [Storage, Recovery & Reliability](docs/STORAGE_AND_RECOVERY.md).
 
 ## Run Locally
 
@@ -56,4 +56,4 @@ npm run dev
 npm run build
 ```
 
-For full typecheck, test, anti-slop, and JSON validation commands, see [Storage, Recovery & Reliability](docs/STORAGE_AND_RECOVERY.md#verification-scripts).
+For full typecheck, lint, unit test, anti-slop, JSON validation, and browser regression commands (`npm run test:browser`), see [Storage, Recovery & Reliability](docs/STORAGE_AND_RECOVERY.md#verification-scripts).

@@ -1,64 +1,74 @@
 # Storage, Recovery & Reliability
 
-This document covers Gimerra's client-side persistence, recovery protections, schema migration rules, and developer verification scripts.
+This document covers Gimerra's client-side persistence, IndexedDB working copies, hardened direct-file saving, schema validation, production CSP, and developer verification scripts.
 
-## Gimerra-Scoped Storage (`gimerra:*`)
+## App-Scoped IndexedDB & Browser Keys
 
-All browser storage keys are strictly prefixed with `gimerra:`:
+Gimerra keeps its working copies in a dedicated, app-scoped IndexedDB database (`gimerra-working-copy`, object store `records`) with 4 record keys:
+- `active` — current validated working copy with monotonically increasing CAS `version`, `data` (`GimerraDataFile`), and `meta` (`DraftMeta`).
+- `previous` — immediately preceding working copy snapshot captured atomically inside the same `readwrite` transaction.
+- `recovery` — verbatim copy of any corrupted, invalid-schema, or unsupported-version JSON document.
+- `legacy-migration-backup` — verbatim pre-migration backup of any legacy `localStorage` draft (`gimerra:draftData` or `gimme:draftData`) plus `migratedAt` completion marker.
 
-- `localStorage` keys:
-  - `gimerra:draftData` — active JSON library draft
-  - `gimerra:draftFileName` — name of the active library file (default `gimerra-data.json`)
-  - `gimerra:draftMeta` — draft metadata (save state / interrupted-write tracking)
-  - `gimerra:recoveryBackup` — intact copy of corrupted, invalid-schema, or unsupported-version JSON documents
-  - `gimerra:theme` — validated theme preference (`light` or `dark`)
-  - `gimerra:lang` — UI language preference (`en` or `id`)
-  - `gimerra:hidePrices` — price privacy mask state
-- `sessionStorage` flag:
-  - `gimerra:assetReloadAttempted` — prevents repeated automatic reload loops on deployment asset failures
+Gimerra-scoped `localStorage` preference keys (all strictly prefixed with `gimerra:`):
+- `gimerra:theme` — validated theme (`light` or `dark`)
+- `gimerra:lang` — UI language (`en` or `id`)
+- `gimerra:hidePrices` — price privacy mask state
+- `gimerra:activeTab` — last selected tab (`overview`, `library`, or `insights`) restored cleanly on refresh without URL hash/query pollution
+- `gimerra:recoveryBackup` — mirror of preserved recovery JSON for pre-mount fallback download
+- Legacy `gimerra:draft*` and `gimme:draft*` keys are read during one-time migration only and are **never auto-deleted**.
 
-On startup, Gimerra performs a one-time silent fallback read from legacy `gimme:*` keys so existing local preferences and drafts are preserved. Cleanup and recovery never call `localStorage.clear()` and never touch sibling apps hosted on the same origin.
+Gimerra-scoped `sessionStorage` flag:
+- `gimerra:assetReloadAttempted` — prevents repeated automatic reload loops on deployment asset failures.
 
-## Startup Guard & Error Boundary
+Cleanup and recovery never call `localStorage.clear()` and never touch sibling apps hosted on the same origin.
 
-- **`public/boot-guard.js`:** Loaded as a CSP-safe external script (no inline `<script>` tags in `index.html`). It hydrates the validated `.dark` theme class safely before React mounts, catches pre-mount boot and asset errors, retries deployment asset failures **at most once** (and only when pending changes are recoverable), and exposes a plain-DOM fallback screen with draft export and Gimerra-only reset.
-- **`src/components/ErrorBoundary.tsx`:** Catches unexpected rendering errors inside React and provides an accessible recovery screen with expandable technical details, draft download, and a retry action without deleting your local draft or disk file.
+## Verified-Backup Legacy Migration
 
-## Schema Validation & Safe Migration
+When no `active` IndexedDB record exists and a legacy `localStorage` draft (`gimerra:draftData` or `gimme:draftData`) is found:
+1. Gimerra writes the verbatim raw string and metadata to `legacy-migration-backup` in IndexedDB and reads it back in a fresh `readonly` transaction.
+2. **If backup write or verification fails, migration stops immediately** without altering or deleting original data.
+3. Gimerra validates and migrates the JSON safely (preserving corrupted or future-version documents in `recovery` instead of discarding them).
+4. Gimerra atomically writes the validated working copy to `active` with post-write readback verification, then records `migratedAt` on `legacy-migration-backup`.
+5. Original `localStorage` keys remain intact.
 
-Stored and opened JSON files are validated and migrated safely without mutating numeric `boughtPrice` values:
+## Atomic Compare-and-Swap (CAS) & Safe Close/Switch
 
-- Older unversioned files, `schemaVersion: 0`, string `"1"`, and ASCII-hyphen enum formats are normalized cleanly to the current v1 schema.
-- Legacy `S — Must Play` through `D — Optional` values in `playPriority` are silently mapped to `P1 — Must Play` through `P5 — Optional` on file open/import. (During BYO-LLM AI Sync, only `P1`–`P5` values are accepted.)
-- Corrupted JSON, invalid schemas, and unsupported newer versions (for example, `schemaVersion: 2`) are never overwritten. They are preserved intact in `gimerra:recoveryBackup` with **Download raw JSON**, **Copy raw JSON**, and **Discard preserved draft** controls in the recovery banner.
+- Every IndexedDB working-copy write checks `expectedVersion` against `active.version` inside a single `readwrite` transaction. If another tab updated the working copy, the transaction aborts cleanly and surfaces a truthful conflict banner with **Download my copy** and **Reload local copy**.
+- Closing/switching a file defaults to **Keep copy & switch**, marking `closedForSwitch: true` on the active record so the Welcome screen presents **Saved working copy available** (**Resume session**, **Download backup JSON**, **Discard local copy**).
 
-## Accurate Save States & Disk Safety
+## Hardened Direct-File Saving
 
-The header status pill distinguishes 5 save states:
+When linked to a disk file via the File System Access API:
+- **Permission checks:** Checks `readwrite` permission before every write; reports **Unsaved changes** truthfully when denied or prompted.
+- **Fail-closed pre-write baseline check:** Reads `handle.getFile().text()` and compares exact raw text against `expectedSnapshot.rawText`. Any reread error aborts the save (never caught and ignored).
+- **Mid-write (pre-close) verification:** Re-verifies exact raw baseline immediately before `writable.close()`; aborts the staged stream on mismatch or read failure.
+- **Post-write byte verification:** Immediately rereads the saved file after `close()` and asserts exact equality with the serialized JSON before reporting **Saved to disk**.
+- **Safe Create New File:** Inspects the selected file handle and refuses to overwrite an existing non-empty file.
+- **Serialized latest-wins queue:** `DiskSaveCoordinator` guarantees max concurrency of 1.
 
-| State | Indicator | Meaning |
-| --- | --- | --- |
-| **Saved to disk** | `bg-tier-a` | Written and verified against the linked disk file handle. |
-| **Local draft** | `bg-tier-b` | Saved in browser `localStorage` only (no linked disk file). |
-| **Saving...** | `bg-tier-s` | Serialized disk write currently in progress. |
-| **Unsaved** | `bg-tier-d` | Disk write failed, permission was lost, storage is blocked, or an interrupted save was recovered. |
-| **Conflict** | `bg-coral` | External file modification detected before write; offers **Download my copy**, **Overwrite with my copy**, or **Reload from disk**. |
+## Schema Validation & Strict JSON Parsing
 
-## Known Limitations
+- Enforces a **10 MiB** UTF-8 size limit (`src/lib/storage/jsonSafety.ts`).
+- Rejects duplicate JSON object keys at any nesting depth (including unicode-escaped duplicates).
+- Rejects duplicate `game.id` values.
+- Validates or backfills `datasetId` and `revision` (`0` for older v1 files) cleanly without mutating numeric `boughtPrice` values.
+- Silently maps legacy `S — Must Play`..`D — Optional` values in `playPriority` to `P1 — Must Play`..`P5 — Optional` on file open/import. (AI Sync accepts only `P1`–`P5`.)
 
-- Browsers cannot serialize `FileSystemFileHandle` objects in `localStorage` across full page reloads. After reloading a tab, Gimerra resumes as **Local draft** (or **Unsaved** if an interrupted disk write was detected) until you re-open the disk file.
-- No Service Worker or PWA caching is used.
+## Production CSP & Startup Recovery
+
+- Production builds inject a strict `<meta http-equiv="Content-Security-Policy">` (`default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none';`) and set `build.assetsInlineLimit: 0`.
+- Zero inline `<script>` tags or inline `style` attributes exist in production output (`public/boot-guard.js`, `public/boot-fallback.css`, native `<meter>`, SVG `<rect>`, and CSS dialog scroll lock).
+- `public/boot-guard.js` and `ErrorBoundary.tsx` both support exporting saved drafts from IndexedDB (`gimerra-working-copy`) and Gimerra-only resets.
 
 ## Verification Scripts
 
-Run these commands locally before committing changes or releasing:
-
 ```bash
 npm run typecheck
-npx tsc -p tsconfig.app.json --noEmit
-npx tsc -p tsconfig.node.json --noEmit
+npm run lint
 npm test
-npm run check:slop
 npm run check:json
+npm run check:slop
 npm run build
+npm run test:browser
 ```

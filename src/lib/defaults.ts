@@ -80,9 +80,18 @@ export function needsAiFill(entry: GameEntry): boolean {
   );
 }
 
+export function generateDatasetId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `ds_${crypto.randomUUID()}`;
+  }
+  return `ds_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export function createEmptyDataFile(): GimerraDataFile {
   return {
     schemaVersion: 1,
+    datasetId: generateDatasetId(),
+    revision: 0,
     exportedAt: new Date().toISOString(),
     settings: { currency: 'IDR' },
     vocabularies: {

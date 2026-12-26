@@ -4,14 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Gimerra</title>
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="stylesheet" href="./boot-fallback.css" />
     <script src="./boot-guard.js"></script>
   </head>
   <body>
     <noscript>
-      <div role="alert" style="max-width:480px;margin:48px auto;padding:24px;font-family:system-ui,sans-serif;border:1px solid #E6E8EC;border-radius:16px;background:#FFFFFF;color:#111111;">
-        <h1 style="margin:0 0 8px;font-size:20px;">JavaScript is required</h1>
-        <p style="margin:0;font-size:14px;color:#6B7280;line-height:1.5;">
+      <div role="alert" class="gimerra-noscript">
+        <h1 class="gimerra-noscript-title">JavaScript is required</h1>
+        <p class="gimerra-noscript-text">
           Gimerra runs 100% locally in your browser to manage your JSON library. Please enable JavaScript and reload this page.
         </p>
       </div>

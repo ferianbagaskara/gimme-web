@@ -7,6 +7,7 @@ import {
   safeGetLocalItem,
   STORAGE_KEYS,
 } from '../lib/storage/safeStorage';
+import { readWorkingCopyRawForExport } from '../lib/storage/workingCopyDb';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -18,7 +19,7 @@ interface ErrorBoundaryState {
   componentStack: string | null;
 }
 
-function getPreservedDraftRaw(): string | null {
+function getLocalPreservedDraftRaw(): string | null {
   const backup = safeGetLocalItem(STORAGE_KEYS.RECOVERY_BACKUP);
   if (backup.ok && backup.value) {
     try {
@@ -66,9 +67,12 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   };
 
   private handleDownloadDraft = (): void => {
-    const raw = getPreservedDraftRaw();
-    if (!raw) return;
-    downloadRawRecoveryFile(raw, 'gimerra-recovery-draft.json');
+    void (async () => {
+      const idbRaw = await readWorkingCopyRawForExport();
+      const raw = idbRaw ?? getLocalPreservedDraftRaw();
+      if (!raw) return;
+      downloadRawRecoveryFile(raw, 'gimerra-recovery-draft.json');
+    })();
   };
 
   render(): ReactNode {
@@ -78,7 +82,6 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
     const prefs = readValidatedPreferences();
     const t = getStrings(prefs.language);
-    const hasDraft = Boolean(getPreservedDraftRaw());
     const errorMessage = this.state.error?.message || 'Unexpected rendering error.';
 
     return (
@@ -86,13 +89,13 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         <section
           role="alert"
           aria-live="assertive"
-          className="w-full max-w-lg rounded-3xl border border-hairline bg-surface p-7 sm:p-9"
+          className="w-full max-w-[560px] rounded-2xl border border-hairline bg-surface p-4 md:rounded-3xl md:p-6"
         >
           <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl bg-subtle text-coral">
             <AlertCircle className="h-5 w-5" strokeWidth={1.75} />
           </div>
 
-          <h1 className="text-xl font-bold tracking-tight text-ink">
+          <h1 className="text-[20px] font-semibold leading-[26px] tracking-[-0.025em] text-ink">
             {t.errorBoundaryTitle}
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-muted">
@@ -103,7 +106,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             <button
               type="button"
               onClick={this.handleReset}
-              className="flex w-full items-center justify-center gap-2 rounded-full bg-coral px-5 py-3 text-sm font-semibold text-ink-fixed transition-colors hover:bg-coral-hover"
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-coral px-5 py-2.5 text-sm font-semibold text-ink-fixed transition-colors hover:bg-coral-hover lg:min-h-[40px]"
             >
               <RotateCcw className="h-4 w-4" strokeWidth={1.75} />
               <span>{t.tryAgain}</span>
@@ -112,26 +115,24 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             <button
               type="button"
               onClick={this.handleReload}
-              className="flex w-full items-center justify-center gap-2 rounded-full border border-hairline bg-elevated px-5 py-3 text-sm font-medium text-ink transition-colors hover:bg-subtle"
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-hairline bg-elevated px-5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-subtle lg:min-h-[40px]"
             >
               <RefreshCw className="h-4 w-4 text-muted" strokeWidth={1.75} />
               <span>{t.reloadNow}</span>
             </button>
 
-            {hasDraft && (
-              <button
-                type="button"
-                onClick={this.handleDownloadDraft}
-                className="flex w-full items-center justify-center gap-2 rounded-full border border-hairline bg-subtle px-5 py-3 text-sm font-medium text-ink transition-colors hover:bg-elevated"
-              >
-                <Download className="h-4 w-4 text-muted" strokeWidth={1.75} />
-                <span>{t.downloadRawData}</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={this.handleDownloadDraft}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-hairline bg-subtle px-5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-elevated lg:min-h-[40px]"
+            >
+              <Download className="h-4 w-4 text-muted" strokeWidth={1.75} />
+              <span>{t.downloadRawData}</span>
+            </button>
           </div>
 
           <details className="mt-6 rounded-2xl border border-hairline bg-subtle p-3.5 text-xs text-muted">
-            <summary className="cursor-pointer font-medium text-ink">
+            <summary className="font-medium text-ink">
               {t.technicalDetails}
             </summary>
             <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-muted">

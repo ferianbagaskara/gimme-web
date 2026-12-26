@@ -1,0 +1,132 @@
+.gimerra-noscript {
+  max-width: 480px;
+  margin: 48px auto;
+  padding: 24px;
+  font-family: system-ui, -apple-system, sans-serif;
+  border: 1px solid #E6E8EC;
+  border-radius: 16px;
+  background: #FFFFFF;
+  color: #111111;
+}
+
+.gimerra-noscript-title {
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.gimerra-noscript-text {
+  margin: 0;
+  font-size: 14px;
+  color: #6B7280;
+  line-height: 1.5;
+}
+
+.gimerra-boot-fallback {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  box-sizing: border-box;
+  background: #F6F7F9;
+  color: #111111;
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+.gimerra-boot-card {
+  max-width: 480px;
+  width: 100%;
+  border-radius: 24px;
+  border: 1px solid #E6E8EC;
+  background: #FFFFFF;
+  padding: 28px;
+  box-sizing: border-box;
+}
+
+.gimerra-boot-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.gimerra-boot-desc {
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #6B7280;
+}
+
+.gimerra-boot-actions {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gimerra-boot-btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: 9999px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.gimerra-boot-btn-primary {
+  border: none;
+  background: #FF8A4C;
+  color: #111111;
+  font-weight: 600;
+}
+
+.gimerra-boot-btn-secondary {
+  border: 1px solid #E6E8EC;
+  background: #EEF0F3;
+  color: #111111;
+}
+
+.gimerra-boot-btn-ghost {
+  border: 1px solid #E6E8EC;
+  background: transparent;
+  color: #6B7280;
+  font-size: 13px;
+}
+
+.gimerra-boot-note {
+  margin: 16px 0 0;
+  font-size: 12px;
+  color: #6B7280;
+}
+
+.dark .gimerra-noscript,
+.dark .gimerra-boot-card {
+  border-color: #2A303C;
+  background: #171A21;
+  color: #F3F4F6;
+}
+
+.dark .gimerra-boot-fallback {
+  background: #0F1115;
+  color: #F3F4F6;
+}
+
+.dark .gimerra-noscript-text,
+.dark .gimerra-boot-desc,
+.dark .gimerra-boot-note,
+.dark .gimerra-boot-btn-ghost {
+  color: #9CA3AF;
+}
+
+.dark .gimerra-boot-btn-secondary {
+  border-color: #2A303C;
+  background: #222731;
+  color: #F3F4F6;
+}
+
+.dark .gimerra-boot-btn-ghost {
+  border-color: #2A303C;
+}

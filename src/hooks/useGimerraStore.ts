@@ -2,19 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { normalizeSoftwareEntry } from '../lib/defaults';
 import { installAssetRecoveryListeners } from '../lib/startup/assetRecovery';
 import {
-  clearPreservedRecovery,
-  clearWorkingCopy,
   createExampleDataFile,
   createNewJsonFile,
   downloadBackupJson,
   downloadRawRecoveryFile,
+  importJsonCopyViaInput,
   isFileSystemAccessSupported,
-  loadWorkingCopy,
   openJsonFile,
   readFromFileHandle,
-  saveWorkingCopy,
   type FsaFileHandle,
-  type LoadWorkingCopyResult,
 } from '../lib/storage/fileStorage';
 import {
   readValidatedPreferences,
@@ -23,6 +19,12 @@ import {
   type ValidatedPreferences,
 } from '../lib/storage/safeStorage';
 import { DiskSaveCoordinator } from '../lib/storage/saveCoordinator';
+import {
+  clearRecoveryInDb,
+  clearWorkingCopyFromDb,
+  loadAndMigrateWorkingCopy,
+  writeWorkingCopyAtomic,
+} from '../lib/storage/workingCopyDb';
 import type {
   CurrencyCode,
   DiskSnapshot,
@@ -31,9 +33,12 @@ import type {
   GameEntry,
   GimerraDataFile,
   Language,
+  NavTab,
   PreservedDocument,
+  RetainedWorkingCopySummary,
   SaveStatus,
   ThemeMode,
+  ToastMessage,
   VocabularyKey,
 } from '../types/game';
 
@@ -57,6 +62,9 @@ function buildMeta(
     hasDiskTarget: boolean;
     hasUnsavedDiskChanges: boolean;
     snapshot: DiskSnapshot | null;
+    closedForSwitch?: boolean;
+    datasetId?: string;
+    revision?: number;
   }
 ): DraftMeta {
   return {
@@ -67,70 +75,47 @@ function buildMeta(
     lastDiskModified: options.snapshot?.lastModified ?? null,
     lastDiskSize: options.snapshot?.size ?? null,
     lastDiskContentHash: options.snapshot?.contentHash ?? null,
+    datasetId: options.datasetId,
+    revision: options.revision,
+    closedForSwitch: options.closedForSwitch ?? false,
   };
 }
 
-interface InitialHydrationState {
-  prefs: ValidatedPreferences;
-  draft: LoadWorkingCopyResult;
+interface RetainedSession {
+  data: GimerraDataFile;
+  meta: DraftMeta;
+  version: number | null;
 }
 
 export function useGimerraStore() {
-  const hydrationRef = useRef<InitialHydrationState | null>(null);
-  if (hydrationRef.current === null) {
-    hydrationRef.current = {
-      prefs: readValidatedPreferences(),
-      draft: loadWorkingCopy(),
-    };
+  const initialPrefsRef = useRef<ValidatedPreferences | null>(null);
+  if (initialPrefsRef.current === null) {
+    initialPrefsRef.current = readValidatedPreferences();
   }
-  const initial = hydrationRef.current;
-  const loadedDraft = initial.draft.kind === 'loaded' ? initial.draft : null;
+  const initialPrefs = initialPrefsRef.current;
 
-  const [data, setData] = useState<GimerraDataFile | null>(() => loadedDraft?.data ?? null);
-  const [fileName, setFileName] = useState<string>(
-    () => loadedDraft?.fileName ?? 'gimerra-data.json'
-  );
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>(() => {
-    if (!loadedDraft) return 'saved';
-    // FileSystemFileHandle cannot be serialized in localStorage across reloads.
-    if (loadedDraft.meta.hasUnsavedDiskChanges) return 'unsaved';
-    return 'local-draft';
-  });
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [data, setData] = useState<GimerraDataFile | null>(null);
+  const [fileName, setFileName] = useState<string>('gimerra-data.json');
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
   const [hasFileHandle, setHasFileHandle] = useState<boolean>(false);
-  const [storageBlocked, setStorageBlocked] = useState<boolean>(
-    () => initial.prefs.storageBlocked || initial.draft.kind === 'storage-blocked'
-  );
-  const [storageError, setStorageError] = useState<string | null>(() => {
-    if (initial.draft.kind === 'storage-blocked') return initial.draft.error;
-    if (initial.draft.kind === 'loaded') return initial.draft.storageError;
-    if (initial.draft.kind === 'corrupted') return initial.draft.storageError;
-    return initial.prefs.storageError;
-  });
-  const [recoveryDocument, setRecoveryDocument] = useState<PreservedDocument | null>(() => {
-    if (initial.draft.kind === 'corrupted') return initial.draft.preserved;
-    if (initial.draft.kind === 'loaded') return initial.draft.preservedBackup;
-    if (initial.draft.kind === 'empty') return initial.draft.preservedBackup;
-    return null;
-  });
-  const [migrationNotice, setMigrationNotice] = useState<string | null>(() => {
-    if (initial.draft.kind === 'loaded' && initial.draft.migratedFrom) {
-      return `Migrated from ${initial.draft.migratedFrom} to schemaVersion 1.`;
-    }
-    return null;
-  });
-  const [interruptedSaveRecovered, setInterruptedSaveRecovered] = useState<boolean>(
-    () => Boolean(loadedDraft?.meta.hasUnsavedDiskChanges)
-  );
+  const [storageBlocked, setStorageBlocked] = useState<boolean>(initialPrefs.storageBlocked);
+  const [storageError, setStorageError] = useState<string | null>(initialPrefs.storageError);
+  const [recoveryDocument, setRecoveryDocument] = useState<PreservedDocument | null>(null);
+  const [migrationNotice, setMigrationNotice] = useState<string | null>(null);
+  const [interruptedSaveRecovered, setInterruptedSaveRecovered] = useState<boolean>(false);
   const [conflictState, setConflictState] = useState<ExternalConflictState | null>(null);
+  const [workingCopyConflict, setWorkingCopyConflict] = useState<boolean>(false);
   const [permissionLost, setPermissionLost] = useState<boolean>(false);
   const [assetFailureNotice, setAssetFailureNotice] = useState<string | null>(null);
-  const [draftPersisted, setDraftPersisted] = useState<boolean>(() => Boolean(loadedDraft));
-  const [hasUnexportedLocalEdits, setHasUnexportedLocalEdits] = useState<boolean>(
-    () => Boolean(loadedDraft?.meta.hasUnsavedDiskChanges)
-  );
-  const [hidePrices, setHidePrices] = useState<boolean>(() => initial.prefs.hidePrices);
-  const [theme, setThemeState] = useState<ThemeMode>(() => initial.prefs.theme);
-  const [language, setLanguageState] = useState<Language>(() => initial.prefs.language);
+  const [draftPersisted, setDraftPersisted] = useState<boolean>(false);
+  const [hasUnexportedLocalEdits, setHasUnexportedLocalEdits] = useState<boolean>(false);
+  const [retainedSession, setRetainedSession] = useState<RetainedSession | null>(null);
+  const [hidePrices, setHidePrices] = useState<boolean>(initialPrefs.hidePrices);
+  const [theme, setThemeState] = useState<ThemeMode>(initialPrefs.theme);
+  const [language, setLanguageState] = useState<Language>(initialPrefs.language);
+  const [activeTab, setActiveTabState] = useState<NavTab>(initialPrefs.activeTab);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const fileHandleRef = useRef<FsaFileHandle | null>(null);
   const dataRef = useRef<GimerraDataFile | null>(data);
@@ -138,6 +123,10 @@ export function useGimerraStore() {
   const saveStatusRef = useRef<SaveStatus>(saveStatus);
   const draftPersistedRef = useRef<boolean>(draftPersisted);
   const hasFileHandleRef = useRef<boolean>(hasFileHandle);
+  const idbVersionRef = useRef<number | null>(null);
+  const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const toastIdRef = useRef<number>(0);
+  const toastTimerRef = useRef<number | null>(null);
   const coordinatorRef = useRef<DiskSaveCoordinator | null>(null);
 
   useEffect(() => {
@@ -160,6 +149,170 @@ export function useGimerraStore() {
     hasFileHandleRef.current = hasFileHandle;
   }, [hasFileHandle]);
 
+  const showToast = useCallback((message: string, tone: ToastMessage['tone'] = 'info') => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    toastIdRef.current += 1;
+    setToast({ id: toastIdRef.current, message, tone });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 3200);
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const queueWorkingCopyWrite = useCallback(
+    (
+      nextData: GimerraDataFile,
+      meta: DraftMeta,
+      options?: { expectedVersionOverride?: number | null; onDone?: (ok: boolean) => void }
+    ) => {
+      const run = async () => {
+        const expected =
+          options?.expectedVersionOverride !== undefined
+            ? options.expectedVersionOverride
+            : idbVersionRef.current;
+
+        const res = await writeWorkingCopyAtomic(nextData, meta, expected);
+        if (res.ok && res.version !== null) {
+          idbVersionRef.current = res.version;
+          setDraftPersisted(true);
+          draftPersistedRef.current = true;
+          setWorkingCopyConflict(false);
+          options?.onDone?.(true);
+          return;
+        }
+
+        setDraftPersisted(false);
+        draftPersistedRef.current = false;
+        if (res.conflict) {
+          setWorkingCopyConflict(true);
+          setSaveStatus('conflict');
+          setStorageError(res.error);
+        } else {
+          setStorageBlocked(true);
+          setStorageError(res.error);
+        }
+        options?.onDone?.(false);
+      };
+
+      const chained = persistQueueRef.current.then(run, run);
+      persistQueueRef.current = chained;
+      return chained;
+    },
+    []
+  );
+
+  // Async startup hydration & verified legacy migration from localStorage -> IndexedDB.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const result = await loadAndMigrateWorkingCopy();
+      if (cancelled) return;
+
+      if (result.kind === 'storage-blocked') {
+        setStorageBlocked(true);
+        setStorageError(result.error);
+        setDraftPersisted(false);
+        draftPersistedRef.current = false;
+        if (result.fallbackDraft) {
+          const summary: RetainedSession = {
+            data: result.fallbackDraft.data,
+            meta: result.fallbackDraft.meta,
+            version: null,
+          };
+          setRetainedSession(summary);
+        }
+        setIsLoading(false);
+        return;
+      }
+
+      if (result.kind === 'migration-failed') {
+        setStorageError(result.error);
+        if (result.preservedBackup) {
+          setRecoveryDocument(result.preservedBackup);
+        }
+        setIsLoading(false);
+        return;
+      }
+
+      if (result.kind === 'corrupted') {
+        setRecoveryDocument(result.preserved);
+        if (result.storageError) {
+          setStorageError(result.storageError);
+        }
+        setIsLoading(false);
+        return;
+      }
+
+      if (result.kind === 'empty') {
+        if (result.preservedBackup) {
+          setRecoveryDocument(result.preservedBackup);
+        }
+        setIsLoading(false);
+        return;
+      }
+
+      // Loaded validated working copy from IndexedDB.
+      idbVersionRef.current = result.version;
+      if (result.preservedBackup) {
+        setRecoveryDocument(result.preservedBackup);
+      }
+      if (result.migratedFrom) {
+        setMigrationNotice(
+          `Migrated from ${result.migratedFrom} to schemaVersion 1 (original browser copy preserved).`
+        );
+      }
+      if (result.storageError) {
+        setStorageError(result.storageError);
+      }
+
+      // If the user explicitly closed/switched while retaining their working copy,
+      // stay on Welcome and present the safe Resume / Backup gate rather than auto-opening.
+      if (result.meta.closedForSwitch) {
+        setRetainedSession({
+          data: result.data,
+          meta: result.meta,
+          version: result.version,
+        });
+        setIsLoading(false);
+        return;
+      }
+
+      dataRef.current = result.data;
+      fileNameRef.current = result.fileName;
+      setData(result.data);
+      setFileName(result.fileName);
+      setDraftPersisted(true);
+      draftPersistedRef.current = true;
+      setHasUnexportedLocalEdits(Boolean(result.meta.hasUnsavedDiskChanges));
+      setInterruptedSaveRecovered(Boolean(result.meta.hasUnsavedDiskChanges));
+      setSaveStatus(result.meta.hasUnsavedDiskChanges ? 'unsaved' : 'local-draft');
+      setIsLoading(false);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   if (coordinatorRef.current === null) {
     coordinatorRef.current = new DiskSaveCoordinator({
       onSaving: () => {
@@ -172,18 +325,16 @@ export function useGimerraStore() {
         setConflictState(null);
         setInterruptedSaveRecovered(false);
         setHasUnexportedLocalEdits(false);
-        const persistRes = saveWorkingCopy(
+        void queueWorkingCopyWrite(
           savedData,
           buildMeta(fileNameRef.current, {
             hasDiskTarget: true,
             hasUnsavedDiskChanges: false,
             snapshot,
+            datasetId: savedData.datasetId,
+            revision: savedData.revision,
           })
         );
-        setDraftPersisted(persistRes.ok);
-        if (!persistRes.ok) {
-          setStorageError(persistRes.error);
-        }
       },
       onConflict: (conflict) => {
         setSaveStatus('conflict');
@@ -231,12 +382,18 @@ export function useGimerraStore() {
     }
   }, [language]);
 
+  useEffect(() => {
+    const res = safeSetLocalItem(STORAGE_KEYS.ACTIVE_TAB, activeTab);
+    if (!res.ok) {
+      setStorageBlocked(true);
+    }
+  }, [activeTab]);
+
   const canSafeReload = useCallback((): boolean => {
     if (!dataRef.current) return true;
     const status = saveStatusRef.current;
     if (status === 'saved') return true;
     if (status === 'saving') return false;
-    // Allow automatic reload only when the working copy is durably persisted in localStorage.
     return draftPersistedRef.current;
   }, []);
 
@@ -271,8 +428,10 @@ export function useGimerraStore() {
 
   const persistData = useCallback(
     (nextData: GimerraDataFile, nextFileName: string = fileNameRef.current) => {
+      const currentRev = dataRef.current?.revision ?? nextData.revision;
       const stamped: GimerraDataFile = {
         ...nextData,
+        revision: Math.max(currentRev, nextData.revision) + 1,
         exportedAt: new Date().toISOString(),
       };
 
@@ -284,31 +443,35 @@ export function useGimerraStore() {
       setData(stamped);
       setFileName(nextFileName);
       setHasUnexportedLocalEdits(true);
+      setRetainedSession(null);
 
-      const draftRes = saveWorkingCopy(
+      if (!handle) {
+        setSaveStatus('saving');
+      }
+
+      void queueWorkingCopyWrite(
         stamped,
         buildMeta(nextFileName, {
           hasDiskTarget: handle !== null,
           hasUnsavedDiskChanges: handle !== null,
           snapshot: coordinator.getSnapshot(),
-        })
+          datasetId: stamped.datasetId,
+          revision: stamped.revision,
+        }),
+        {
+          onDone: (ok) => {
+            if (!handle) {
+              setSaveStatus(ok ? 'local-draft' : 'unsaved');
+            }
+          },
+        }
       );
-      setDraftPersisted(draftRes.ok);
-      draftPersistedRef.current = draftRes.ok;
 
-      if (!draftRes.ok) {
-        setStorageBlocked(true);
-        setStorageError(draftRes.error);
+      if (handle) {
+        coordinator.scheduleSave(stamped);
       }
-
-      if (!handle) {
-        setSaveStatus(draftRes.ok ? 'local-draft' : 'unsaved');
-        return;
-      }
-
-      coordinator.scheduleSave(stamped);
     },
-    []
+    [queueWorkingCopyWrite]
   );
 
   const updateCurrentData = useCallback(
@@ -322,131 +485,180 @@ export function useGimerraStore() {
     [persistData]
   );
 
+  const activateOpenedLibrary = useCallback(
+    (
+      openedData: GimerraDataFile,
+      openedName: string,
+      handle: FsaFileHandle | null,
+      snapshot: DiskSnapshot | null,
+      migratedFrom: string | null
+    ) => {
+      const coordinator = coordinatorRef.current!;
+      coordinator.resetSession(handle, snapshot);
+      fileHandleRef.current = handle;
+      setHasFileHandle(handle !== null);
+      hasFileHandleRef.current = handle !== null;
+      dataRef.current = openedData;
+      fileNameRef.current = openedName;
+      setData(openedData);
+      setFileName(openedName);
+      setConflictState(null);
+      setWorkingCopyConflict(false);
+      setPermissionLost(false);
+      setInterruptedSaveRecovered(false);
+      setHasUnexportedLocalEdits(false);
+      setRetainedSession(null);
+      setMigrationNotice(
+        migratedFrom
+          ? `Migrated ${openedName} from ${migratedFrom} to schemaVersion 1.`
+          : null
+      );
+
+      // Force-adopt the newly opened document as the active working copy version.
+      void queueWorkingCopyWrite(
+        openedData,
+        buildMeta(openedName, {
+          hasDiskTarget: handle !== null,
+          hasUnsavedDiskChanges: false,
+          snapshot,
+          datasetId: openedData.datasetId,
+          revision: openedData.revision,
+        }),
+        {
+          expectedVersionOverride: null,
+          onDone: (ok) => {
+            setSaveStatus(handle ? 'saved' : ok ? 'local-draft' : 'unsaved');
+          },
+        }
+      );
+
+      setSaveStatus(handle ? 'saved' : 'saving');
+    },
+    [queueWorkingCopyWrite]
+  );
+
   const openFile = useCallback(async (): Promise<boolean> => {
     setStorageError(null);
     try {
       const result = await openJsonFile();
       if (!result) return false;
-      const coordinator = coordinatorRef.current!;
-      coordinator.resetSession(result.handle, result.snapshot);
-      fileHandleRef.current = result.handle;
-      setHasFileHandle(result.handle !== null);
-      hasFileHandleRef.current = result.handle !== null;
-      dataRef.current = result.data;
-      fileNameRef.current = result.fileName;
-      setData(result.data);
-      setFileName(result.fileName);
-      setConflictState(null);
-      setPermissionLost(false);
-      setInterruptedSaveRecovered(false);
-      setHasUnexportedLocalEdits(false);
-      setMigrationNotice(
-        result.migratedFrom
-          ? `Migrated ${result.fileName} from ${result.migratedFrom} to schemaVersion 1.`
-          : null
-      );
-
-      const persistRes = saveWorkingCopy(
+      activateOpenedLibrary(
         result.data,
-        buildMeta(result.fileName, {
-          hasDiskTarget: result.handle !== null,
-          hasUnsavedDiskChanges: false,
-          snapshot: result.snapshot,
-        })
+        result.fileName,
+        result.handle,
+        result.snapshot,
+        result.migratedFrom
       );
-      setDraftPersisted(persistRes.ok);
-      draftPersistedRef.current = persistRes.ok;
-      if (!persistRes.ok) {
-        setStorageBlocked(true);
-        setStorageError(persistRes.error);
-      }
-
-      setSaveStatus(result.handle ? 'saved' : persistRes.ok ? 'local-draft' : 'unsaved');
       return true;
     } catch (err) {
       setStorageError(err instanceof Error ? err.message : 'Failed to open JSON file.');
       return false;
     }
-  }, []);
+  }, [activateOpenedLibrary]);
+
+  const importFile = useCallback(async (): Promise<boolean> => {
+    setStorageError(null);
+    try {
+      const result = await importJsonCopyViaInput();
+      if (!result) return false;
+      activateOpenedLibrary(
+        result.data,
+        result.fileName,
+        null,
+        null,
+        result.migratedFrom
+      );
+      return true;
+    } catch (err) {
+      setStorageError(err instanceof Error ? err.message : 'Failed to import JSON copy.');
+      return false;
+    }
+  }, [activateOpenedLibrary]);
 
   const createFile = useCallback(async (): Promise<boolean> => {
     setStorageError(null);
     try {
       const result = await createNewJsonFile();
       if (!result) return false;
-      const coordinator = coordinatorRef.current!;
-      coordinator.resetSession(result.handle, result.snapshot);
-      fileHandleRef.current = result.handle;
-      setHasFileHandle(result.handle !== null);
-      hasFileHandleRef.current = result.handle !== null;
-      dataRef.current = result.data;
-      fileNameRef.current = result.fileName;
-      setData(result.data);
-      setFileName(result.fileName);
-      setConflictState(null);
-      setPermissionLost(false);
-      setInterruptedSaveRecovered(false);
-      setMigrationNotice(null);
-      setHasUnexportedLocalEdits(false);
-
-      const persistRes = saveWorkingCopy(
+      activateOpenedLibrary(
         result.data,
-        buildMeta(result.fileName, {
-          hasDiskTarget: result.handle !== null,
-          hasUnsavedDiskChanges: false,
-          snapshot: result.snapshot,
-        })
+        result.fileName,
+        result.handle,
+        result.snapshot,
+        null
       );
-      setDraftPersisted(persistRes.ok);
-      draftPersistedRef.current = persistRes.ok;
-      if (!persistRes.ok) {
-        setStorageBlocked(true);
-        setStorageError(persistRes.error);
-      }
-
-      setSaveStatus(result.handle ? 'saved' : persistRes.ok ? 'local-draft' : 'unsaved');
       return true;
     } catch (err) {
       setStorageError(err instanceof Error ? err.message : 'Failed to create JSON file.');
       return false;
     }
-  }, []);
+  }, [activateOpenedLibrary]);
 
   const loadExample = useCallback(() => {
-    const coordinator = coordinatorRef.current!;
-    coordinator.resetSession(null, null);
     setStorageError(null);
+    const example = createExampleDataFile();
+    activateOpenedLibrary(example, 'example-gimerra-data.json', null, null, null);
+  }, [activateOpenedLibrary]);
+
+  const resumeRetainedSession = useCallback(() => {
+    if (!retainedSession) return;
+    const { data: retainedData, meta: retainedMeta, version } = retainedSession;
+    coordinatorRef.current?.resetSession(null, null);
     fileHandleRef.current = null;
     setHasFileHandle(false);
     hasFileHandleRef.current = false;
-    setConflictState(null);
-    setPermissionLost(false);
-    setInterruptedSaveRecovered(false);
-    setMigrationNotice(null);
-    setHasUnexportedLocalEdits(false);
+    dataRef.current = retainedData;
+    fileNameRef.current = retainedMeta.fileName;
+    idbVersionRef.current = version;
+    setData(retainedData);
+    setFileName(retainedMeta.fileName);
+    setRetainedSession(null);
+    setHasUnexportedLocalEdits(Boolean(retainedMeta.hasUnsavedDiskChanges));
+    setInterruptedSaveRecovered(Boolean(retainedMeta.hasUnsavedDiskChanges));
+    setSaveStatus(retainedMeta.hasUnsavedDiskChanges ? 'unsaved' : 'local-draft');
 
-    const example = createExampleDataFile();
-    dataRef.current = example;
-    fileNameRef.current = 'example-gimerra-data.json';
-    setData(example);
-    setFileName('example-gimerra-data.json');
-
-    const persistRes = saveWorkingCopy(
-      example,
-      buildMeta('example-gimerra-data.json', {
-        hasDiskTarget: false,
-        hasUnsavedDiskChanges: false,
-        snapshot: null,
-      })
-    );
-    setDraftPersisted(persistRes.ok);
-    draftPersistedRef.current = persistRes.ok;
-    if (!persistRes.ok) {
-      setStorageBlocked(true);
-      setStorageError(persistRes.error);
+    if (version !== null) {
+      void queueWorkingCopyWrite(retainedData, {
+        ...retainedMeta,
+        closedForSwitch: false,
+        updatedAt: new Date().toISOString(),
+      });
     }
+  }, [retainedSession, queueWorkingCopyWrite]);
 
-    setSaveStatus(persistRes.ok ? 'local-draft' : 'unsaved');
+  const downloadRetainedBackup = useCallback(() => {
+    if (!retainedSession) return;
+    downloadBackupJson(retainedSession.data, retainedSession.meta.fileName);
+  }, [retainedSession]);
+
+  const discardRetainedSession = useCallback(() => {
+    setRetainedSession(null);
+    idbVersionRef.current = null;
+    void clearWorkingCopyFromDb();
+  }, []);
+
+  const reloadLocalWorkingCopy = useCallback(async (): Promise<boolean> => {
+    const result = await loadAndMigrateWorkingCopy();
+    if (result.kind !== 'loaded') {
+      setStorageError(
+        result.kind === 'storage-blocked' || result.kind === 'migration-failed'
+          ? result.error
+          : 'Unable to reload local working copy.'
+      );
+      return false;
+    }
+    idbVersionRef.current = result.version;
+    dataRef.current = result.data;
+    fileNameRef.current = result.fileName;
+    setData(result.data);
+    setFileName(result.fileName);
+    setWorkingCopyConflict(false);
+    setConflictState(null);
+    setStorageError(null);
+    setDraftPersisted(true);
+    draftPersistedRef.current = true;
+    setSaveStatus(result.meta.hasUnsavedDiskChanges ? 'unsaved' : 'local-draft');
+    return true;
   }, []);
 
   const downloadBackup = useCallback(() => {
@@ -477,39 +689,19 @@ export function useGimerraStore() {
     if (!handle) return false;
     try {
       const result = await readFromFileHandle(handle);
-      const coordinator = coordinatorRef.current!;
-      coordinator.resetSession(handle, result.snapshot);
-      dataRef.current = result.data;
-      fileNameRef.current = result.fileName;
-      setData(result.data);
-      setFileName(result.fileName);
-      setConflictState(null);
-      setPermissionLost(false);
-      setInterruptedSaveRecovered(false);
-      setHasUnexportedLocalEdits(false);
-      setStorageError(null);
-      setMigrationNotice(
-        result.migratedFrom
-          ? `Reloaded and migrated ${result.fileName} from ${result.migratedFrom} to schemaVersion 1.`
-          : null
-      );
-      const persistRes = saveWorkingCopy(
+      activateOpenedLibrary(
         result.data,
-        buildMeta(result.fileName, {
-          hasDiskTarget: true,
-          hasUnsavedDiskChanges: false,
-          snapshot: result.snapshot,
-        })
+        result.fileName,
+        handle,
+        result.snapshot,
+        result.migratedFrom
       );
-      setDraftPersisted(persistRes.ok);
-      draftPersistedRef.current = persistRes.ok;
-      setSaveStatus('saved');
       return true;
     } catch (err) {
       setStorageError(err instanceof Error ? err.message : 'Failed to reload file from disk.');
       return false;
     }
-  }, []);
+  }, [activateOpenedLibrary]);
 
   const downloadPreservedRecovery = useCallback(() => {
     if (!recoveryDocument) return;
@@ -520,10 +712,10 @@ export function useGimerraStore() {
   }, [recoveryDocument]);
 
   const discardPreservedRecovery = useCallback(() => {
-    const clearDraftToo = dataRef.current === null;
-    clearPreservedRecovery({ alsoClearCorruptedDraft: clearDraftToo });
+    const clearCopyToo = dataRef.current === null;
+    void clearRecoveryInDb({ alsoClearWorkingCopy: clearCopyToo });
     setRecoveryDocument(null);
-    if (clearDraftToo) {
+    if (clearCopyToo) {
       setStorageError(null);
     }
   }, []);
@@ -544,27 +736,60 @@ export function useGimerraStore() {
     return coordinatorRef.current!.flushNow(dataRef.current);
   }, []);
 
-  const closeFile = useCallback(() => {
-    coordinatorRef.current?.resetSession(null, null);
-    fileHandleRef.current = null;
-    setHasFileHandle(false);
-    hasFileHandleRef.current = false;
-    dataRef.current = null;
-    fileNameRef.current = 'gimerra-data.json';
-    setData(null);
-    setFileName('gimerra-data.json');
-    setSaveStatus('saved');
-    setConflictState(null);
-    setPermissionLost(false);
-    setInterruptedSaveRecovered(false);
-    setMigrationNotice(null);
-    setHasUnexportedLocalEdits(false);
-    setDraftPersisted(false);
-    draftPersistedRef.current = false;
-    setStorageError(null);
-    // Scoped cleanup: only removes gimerra:draft* and legacy gimme:draft* keys, never touches non-Gimerra origin data.
-    clearWorkingCopy();
-  }, []);
+  const closeFile = useCallback(
+    (options?: { discardWorkingCopy?: boolean }) => {
+      const currentData = dataRef.current;
+      const currentFileName = fileNameRef.current;
+      const snapshot = coordinatorRef.current?.getSnapshot() ?? null;
+      const wasDiskTarget = hasFileHandleRef.current;
+      const hadUnsaved =
+        saveStatusRef.current !== 'saved' || (!wasDiskTarget && hasUnexportedLocalEdits);
+
+      coordinatorRef.current?.resetSession(null, null);
+      fileHandleRef.current = null;
+      setHasFileHandle(false);
+      hasFileHandleRef.current = false;
+      dataRef.current = null;
+      fileNameRef.current = 'gimerra-data.json';
+      setData(null);
+      setFileName('gimerra-data.json');
+      setSaveStatus('saved');
+      setConflictState(null);
+      setWorkingCopyConflict(false);
+      setPermissionLost(false);
+      setInterruptedSaveRecovered(false);
+      setMigrationNotice(null);
+      setHasUnexportedLocalEdits(false);
+      setDraftPersisted(false);
+      draftPersistedRef.current = false;
+      setStorageError(null);
+
+      if (options?.discardWorkingCopy || !currentData) {
+        idbVersionRef.current = null;
+        setRetainedSession(null);
+        void clearWorkingCopyFromDb();
+        return;
+      }
+
+      const retainedMeta = buildMeta(currentFileName, {
+        hasDiskTarget: wasDiskTarget,
+        hasUnsavedDiskChanges: hadUnsaved,
+        snapshot,
+        datasetId: currentData.datasetId,
+        revision: currentData.revision,
+        closedForSwitch: true,
+      });
+      setRetainedSession({
+        data: currentData,
+        meta: retainedMeta,
+        version: idbVersionRef.current,
+      });
+      void queueWorkingCopyWrite(currentData, retainedMeta, {
+        expectedVersionOverride: null,
+      });
+    },
+    [hasUnexportedLocalEdits, queueWorkingCopyWrite]
+  );
 
   const replaceData = useCallback(
     (nextData: GimerraDataFile) => {
@@ -619,6 +844,10 @@ export function useGimerraStore() {
 
   const setLanguage = useCallback((nextLanguage: Language) => {
     setLanguageState(nextLanguage);
+  }, []);
+
+  const setActiveTab = useCallback((tab: NavTab) => {
+    setActiveTabState(tab);
   }, []);
 
   const addGame = useCallback(
@@ -749,7 +978,17 @@ export function useGimerraStore() {
     [updateCurrentData]
   );
 
+  const retainedWorkingCopy: RetainedWorkingCopySummary | null = retainedSession
+    ? {
+        fileName: retainedSession.meta.fileName,
+        gameCount: retainedSession.data.games.length,
+        updatedAt: retainedSession.meta.updatedAt,
+        hasUnsavedDiskChanges: retainedSession.meta.hasUnsavedDiskChanges,
+      }
+    : null;
+
   return {
+    isLoading,
     data,
     fileName,
     saveStatus,
@@ -761,16 +1000,27 @@ export function useGimerraStore() {
     migrationNotice,
     interruptedSaveRecovered,
     conflictState,
+    workingCopyConflict,
     permissionLost,
     assetFailureNotice,
     draftPersisted,
     hasUnexportedLocalEdits,
+    retainedWorkingCopy,
     hidePrices,
     theme,
     language,
+    activeTab,
+    toast,
+    showToast,
+    dismissToast,
     openFile,
+    importFile,
     createFile,
     loadExample,
+    resumeRetainedSession,
+    downloadRetainedBackup,
+    discardRetainedSession,
+    reloadLocalWorkingCopy,
     downloadBackup,
     closeFile,
     replaceData,
@@ -789,6 +1039,7 @@ export function useGimerraStore() {
     toggleHidePrices,
     setTheme,
     setLanguage,
+    setActiveTab,
     addGame,
     updateGame,
     deleteGame,

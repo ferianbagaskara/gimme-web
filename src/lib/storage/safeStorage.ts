@@ -1,4 +1,4 @@
-import type { Language, ThemeMode } from '../../types/game';
+import type { Language, NavTab, ThemeMode } from '../../types/game';
 
 export const GIMERRA_STORAGE_PREFIX = 'gimerra:';
 export const LEGACY_GIMME_STORAGE_PREFIX = 'gimme:';
@@ -11,6 +11,7 @@ export const STORAGE_KEYS = {
   THEME: 'gimerra:theme',
   HIDE_PRICES: 'gimerra:hidePrices',
   LANGUAGE: 'gimerra:lang',
+  ACTIVE_TAB: 'gimerra:activeTab',
 } as const;
 
 export const LEGACY_STORAGE_KEYS = {
@@ -42,6 +43,7 @@ export interface ValidatedPreferences {
   theme: ThemeMode;
   language: Language;
   hidePrices: boolean;
+  activeTab: NavTab;
   storageBlocked: boolean;
   storageError: string | null;
   repairedKeys: string[];
@@ -222,6 +224,10 @@ export function clearGimerraStorageOnly(storage?: Storage | null): {
   }
 }
 
+export function isValidNavTab(value: string | null): value is NavTab {
+  return value === 'overview' || value === 'library' || value === 'insights';
+}
+
 export function readValidatedPreferences(storage?: Storage | null): ValidatedPreferences {
   const availability = isLocalStorageAvailable(storage);
   if (!availability.available) {
@@ -229,6 +235,7 @@ export function readValidatedPreferences(storage?: Storage | null): ValidatedPre
       theme: 'light',
       language: 'en',
       hidePrices: false,
+      activeTab: 'overview',
       storageBlocked: true,
       storageError: availability.error,
       repairedKeys: [],
@@ -239,6 +246,7 @@ export function readValidatedPreferences(storage?: Storage | null): ValidatedPre
   let theme: ThemeMode = 'light';
   let language: Language = 'en';
   let hidePrices = false;
+  let activeTab: NavTab = 'overview';
   let storageError: string | null = null;
   let storageBlocked = false;
 
@@ -287,10 +295,22 @@ export function readValidatedPreferences(storage?: Storage | null): ValidatedPre
     safeSetLocalItem(STORAGE_KEYS.HIDE_PRICES, 'false', storage);
   }
 
+  const tabRes = safeGetLocalItem(STORAGE_KEYS.ACTIVE_TAB, storage);
+  if (!tabRes.ok) {
+    storageBlocked = true;
+    storageError = storageError ?? tabRes.error ?? 'Failed to read active tab preference.';
+  } else if (isValidNavTab(tabRes.value)) {
+    activeTab = tabRes.value;
+  } else if (tabRes.value !== null) {
+    repairedKeys.push(STORAGE_KEYS.ACTIVE_TAB);
+    safeSetLocalItem(STORAGE_KEYS.ACTIVE_TAB, 'overview', storage);
+  }
+
   return {
     theme,
     language,
     hidePrices,
+    activeTab,
     storageBlocked,
     storageError,
     repairedKeys,

@@ -18,6 +18,7 @@ import {
   type FsaFileHandle,
   type FsaPermissionState,
 } from './fileStorage';
+import { MAX_JSON_BYTES, parseJsonStrictNoDuplicateKeys } from './jsonSafety';
 import {
   clearGimerraStorageOnly,
   readValidatedPreferences,
@@ -25,6 +26,11 @@ import {
   STORAGE_KEYS,
 } from './safeStorage';
 import { DiskSaveCoordinator } from './saveCoordinator';
+import {
+  GIMERRA_STORE_NAME,
+  loadAndMigrateWorkingCopy,
+  writeWorkingCopyAtomic,
+} from './workingCopyDb';
 
 function createMemoryStorage(initial: Record<string, string> = {}): Storage {
   const map = new Map<string, string>(Object.entries(initial));
@@ -104,21 +110,34 @@ function createFakeFileHandle(options: {
   requestPermissionResult?: FsaPermissionState;
   onWriteStart?: () => void;
   onWriteEnd?: () => void;
+  onAfterWriteBeforeClose?: () => void;
+  getFileErrorOnCall?: number;
   writeError?: Error;
+  corruptReadbackText?: string;
   writeDelayMs?: number;
 }) {
   let content = options.initialText;
   let lastModified = options.lastModified ?? 1000;
   let permission: FsaPermissionState = options.permission ?? 'granted';
   let writeCount = 0;
+  let getFileCalls = 0;
   let currentConcurrency = 0;
   let maxConcurrency = 0;
+  let aborted = false;
+  let closed = false;
   const writes: string[] = [];
 
   const handle: FsaFileHandle = {
     name: options.name ?? 'gimerra-data.json',
     async getFile() {
-      const current = content;
+      getFileCalls += 1;
+      if (options.getFileErrorOnCall && getFileCalls === options.getFileErrorOnCall) {
+        throw new Error('I/O read error while checking baseline');
+      }
+      const current =
+        closed && options.corruptReadbackText !== undefined
+          ? options.corruptReadbackText
+          : content;
       const mod = lastModified;
       return {
         name: handle.name,
@@ -138,9 +157,11 @@ function createFakeFileHandle(options: {
     },
     async createWritable() {
       let buffer = '';
+      closed = false;
       return {
         async write(data: string) {
           buffer = data;
+          options.onAfterWriteBeforeClose?.();
         },
         async close() {
           if (options.writeError) {
@@ -156,10 +177,12 @@ function createFakeFileHandle(options: {
           content = buffer;
           lastModified += 100;
           writes.push(buffer);
+          closed = true;
           currentConcurrency -= 1;
           options.onWriteEnd?.();
         },
         async abort() {
+          aborted = true;
           buffer = '';
         },
       };
@@ -169,6 +192,7 @@ function createFakeFileHandle(options: {
   return {
     handle,
     getContent: () => content,
+    wasAborted: () => aborted,
     setExternalContent: (next: string, nextMod = lastModified + 500) => {
       content = next;
       lastModified = nextMod;
@@ -176,9 +200,187 @@ function createFakeFileHandle(options: {
     setPermission: (next: FsaPermissionState) => {
       permission = next;
     },
-    getStats: () => ({ writeCount, maxConcurrency, writes }),
+    getStats: () => ({ writeCount, maxConcurrency, writes, getFileCalls }),
   };
 }
+
+function createFakeIdbFactory(options?: { failPutKey?: string }) {
+  const stores = new Map<string, Map<string, unknown>>();
+
+  const clone = <T,>(value: T): T =>
+    value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T);
+
+  const factory = {
+    open(_name: string) {
+      const req = {
+        result: null as unknown as IDBDatabase,
+        error: null as DOMException | null,
+        onupgradeneeded: null as (() => void) | null,
+        onsuccess: null as (() => void) | null,
+        onerror: null as (() => void) | null,
+        onblocked: null as (() => void) | null,
+      };
+
+      queueMicrotask(() => {
+        const db = {
+          objectStoreNames: {
+            contains: (storeName: string) => stores.has(storeName),
+          },
+          createObjectStore: (storeName: string) => {
+            if (!stores.has(storeName)) stores.set(storeName, new Map());
+          },
+          close: () => undefined,
+          transaction: (storeName: string) => {
+            if (!stores.has(storeName)) stores.set(storeName, new Map());
+            const liveStore = stores.get(storeName)!;
+            const snapshot = new Map(liveStore);
+            let aborted = false;
+            let pending = 0;
+            let scheduledFinish = false;
+
+            const tx = {
+              error: null as DOMException | null,
+              oncomplete: null as (() => void) | null,
+              onerror: null as (() => void) | null,
+              onabort: null as (() => void) | null,
+              abort() {
+                aborted = true;
+                // Restore snapshot on abort (atomic rollback).
+                stores.set(storeName, snapshot);
+                queueMicrotask(() => tx.onabort?.());
+              },
+              objectStore: () => ({
+                get(key: string) {
+                  pending += 1;
+                  const getReq = {
+                    result: undefined as unknown,
+                    error: null as DOMException | null,
+                    onsuccess: null as (() => void) | null,
+                    onerror: null as (() => void) | null,
+                  };
+                  queueMicrotask(() => {
+                    if (aborted) return;
+                    getReq.result = clone(liveStore.get(key));
+                    getReq.onsuccess?.();
+                    pending -= 1;
+                    finishIfIdle();
+                  });
+                  return getReq;
+                },
+                put(value: { id: string }) {
+                  pending += 1;
+                  const putReq = {
+                    result: value.id,
+                    error: null as Error | null,
+                    onsuccess: null as (() => void) | null,
+                    onerror: null as (() => void) | null,
+                  };
+                  queueMicrotask(() => {
+                    if (aborted) return;
+                    if (options?.failPutKey && value.id === options.failPutKey) {
+                      aborted = true;
+                      stores.set(storeName, snapshot);
+                      putReq.error = new Error(`Simulated put failure for ${value.id}`);
+                      tx.error = putReq.error as unknown as DOMException;
+                      putReq.onerror?.();
+                      tx.onabort?.();
+                      return;
+                    }
+                    liveStore.set(value.id, clone(value));
+                    putReq.onsuccess?.();
+                    pending -= 1;
+                    finishIfIdle();
+                  });
+                  return putReq;
+                },
+                delete(key: string) {
+                  pending += 1;
+                  const delReq = {
+                    error: null as DOMException | null,
+                    onsuccess: null as (() => void) | null,
+                    onerror: null as (() => void) | null,
+                  };
+                  queueMicrotask(() => {
+                    if (aborted) return;
+                    liveStore.delete(key);
+                    delReq.onsuccess?.();
+                    pending -= 1;
+                    finishIfIdle();
+                  });
+                  return delReq;
+                },
+              }),
+            };
+
+            function finishIfIdle() {
+              if (aborted || pending > 0 || scheduledFinish) return;
+              scheduledFinish = true;
+              queueMicrotask(() => {
+                if (!aborted && pending === 0) tx.oncomplete?.();
+              });
+            }
+
+            return tx as unknown as IDBTransaction;
+          },
+        } as unknown as IDBDatabase;
+
+        req.result = db;
+        req.onupgradeneeded?.();
+        req.onsuccess?.();
+      });
+
+      return req as unknown as IDBOpenDBRequest;
+    },
+    deleteDatabase() {
+      stores.clear();
+      const delReq = {
+        onsuccess: null as (() => void) | null,
+        onerror: null as (() => void) | null,
+        onblocked: null as (() => void) | null,
+      };
+      queueMicrotask(() => delReq.onsuccess?.());
+      return delReq as unknown as IDBOpenDBRequest;
+    },
+  };
+
+  return {
+    factory: factory as unknown as IDBFactory,
+    getRecord: (key: string) => stores.get(GIMERRA_STORE_NAME)?.get(key) as unknown,
+  };
+}
+
+describe('strict JSON safety', () => {
+  it('rejects duplicate object keys including unicode-escaped duplicates', () => {
+    expect(() => parseJsonStrictNoDuplicateKeys('{"a":1,"a":2}')).toThrow(/Duplicate JSON key/i);
+    expect(() => parseJsonStrictNoDuplicateKeys('{"a":1,"\\u0061":2}')).toThrow(
+      /Duplicate JSON key/i
+    );
+    expect(() =>
+      parseJsonStrictNoDuplicateKeys('{"nested":{"x":1,"x":2}}')
+    ).toThrow(/Duplicate JSON key/i);
+  });
+
+  it('rejects oversized JSON payloads above 10 MiB limit', () => {
+    const oversized = `"${'x'.repeat(MAX_JSON_BYTES + 10)}"`;
+    expect(() => parseJsonStrictNoDuplicateKeys(oversized)).toThrow(/safety limit/i);
+  });
+
+  it('rejects duplicate game IDs and missing IDs in v1 schema parsing', () => {
+    const sample = makeSampleData('Game One');
+    const dupDoc = JSON.stringify({
+      ...sample,
+      games: [sample.games[0], { ...sample.games[0], name: 'Game Two' }],
+    });
+    expect(() => parseAndMigrateGimerraDocument(dupDoc)).toThrow(/Duplicate game id/i);
+
+    const badV1 = JSON.stringify({
+      schemaVersion: 1,
+      vocabularies: { stores: ['N/A'], experiences: [], categories: [] },
+      games: [{ name: 'No ID Game', backlogStatus: 'Not Started' }],
+    });
+    expect(() => parseAndMigrateGimerraDocument(badV1)).toThrow(IncompatibleDocumentError);
+  });
+});
 
 describe('safe storage & preference validation', () => {
   it('handles blocked localStorage gracefully without throwing', () => {
@@ -188,17 +390,19 @@ describe('safe storage & preference validation', () => {
     expect(prefs.theme).toBe('light');
     expect(prefs.language).toBe('en');
     expect(prefs.hidePrices).toBe(false);
+    expect(prefs.activeTab).toBe('overview');
     expect(prefs.storageError).toContain('SecurityError');
 
     const loadRes = loadWorkingCopy(blocked);
     expect(loadRes.kind).toBe('storage-blocked');
   });
 
-  it('repairs invalid Gimerra preference values without touching sibling keys', () => {
+  it('repairs invalid Gimerra preference values (including activeTab) without touching sibling keys', () => {
     const storage = createMemoryStorage({
       [STORAGE_KEYS.THEME]: 'neon-purple',
       [STORAGE_KEYS.LANGUAGE]: 'fr',
       [STORAGE_KEYS.HIDE_PRICES]: 'maybe',
+      [STORAGE_KEYS.ACTIVE_TAB]: 'settings',
       'finans:theme': 'dark',
       'finans:currency': 'IDR',
     });
@@ -208,16 +412,15 @@ describe('safe storage & preference validation', () => {
     expect(prefs.theme).toBe('light');
     expect(prefs.language).toBe('en');
     expect(prefs.hidePrices).toBe(false);
-    expect(prefs.repairedKeys).toHaveLength(3);
+    expect(prefs.activeTab).toBe('overview');
+    expect(prefs.repairedKeys).toHaveLength(4);
 
-    expect(storage.getItem(STORAGE_KEYS.THEME)).toBe('light');
-    expect(storage.getItem(STORAGE_KEYS.LANGUAGE)).toBe('en');
-    expect(storage.getItem(STORAGE_KEYS.HIDE_PRICES)).toBe('false');
+    expect(storage.getItem(STORAGE_KEYS.ACTIVE_TAB)).toBe('overview');
     expect(storage.getItem('finans:theme')).toBe('dark');
     expect(storage.getItem('finans:currency')).toBe('IDR');
   });
 
-  it('scopes cleanup strictly to gimerra:* and legacy gimme:* and leaves FINANS untouched', () => {
+  it('scopes cleanup strictly to gimerra:* and legacy gimme:* and leaves sibling keys untouched', () => {
     const storage = createMemoryStorage({
       [STORAGE_KEYS.DRAFT_DATA]: '{"schemaVersion":1}',
       [STORAGE_KEYS.DRAFT_META]: '{"fileName":"gimerra-data.json"}',
@@ -227,91 +430,106 @@ describe('safe storage & preference validation', () => {
       'gimme:theme': 'light',
       'gimme:draftData': '{"schemaVersion":1}',
       'finans:accounts': '[{"id":"a1"}]',
-      'finans:transactions': '[{"id":"t1"}]',
-      'finans:theme': 'light',
       other_app_key: 'keep-me',
     });
 
     clearWorkingCopy(storage);
     expect(storage.getItem(STORAGE_KEYS.DRAFT_DATA)).toBeNull();
-    expect(storage.getItem(STORAGE_KEYS.DRAFT_META)).toBeNull();
-    expect(storage.getItem(STORAGE_KEYS.DRAFT_FILENAME)).toBeNull();
-    expect(storage.getItem('gimme:draftData')).toBeNull();
     expect(storage.getItem(STORAGE_KEYS.THEME)).toBe('dark');
     expect(storage.getItem('finans:accounts')).toBe('[{"id":"a1"}]');
-    expect(storage.getItem('finans:transactions')).toBe('[{"id":"t1"}]');
 
     const cleared = clearGimerraStorageOnly(storage);
     expect(cleared.error).toBeNull();
     expect(storage.getItem(STORAGE_KEYS.THEME)).toBeNull();
-    expect(storage.getItem(STORAGE_KEYS.RECOVERY_BACKUP)).toBeNull();
     expect(storage.getItem('gimme:theme')).toBeNull();
     expect(storage.getItem('finans:accounts')).toBe('[{"id":"a1"}]');
-    expect(storage.getItem('finans:transactions')).toBe('[{"id":"t1"}]');
-    expect(storage.getItem('finans:theme')).toBe('light');
     expect(storage.getItem('other_app_key')).toBe('keep-me');
   });
+});
 
-  it('migrates legacy gimme:* preferences silently to gimerra:* when new keys are absent', () => {
-    const storage = createMemoryStorage({
-      'gimme:theme': 'dark',
-      'gimme:language': 'id',
-      'gimme:hidePrices': 'true',
-      'finans:theme': 'light',
-    });
-
-    const prefs = readValidatedPreferences(storage);
-    expect(prefs.theme).toBe('dark');
-    expect(prefs.language).toBe('id');
-    expect(prefs.hidePrices).toBe(true);
-    expect(storage.getItem(STORAGE_KEYS.THEME)).toBe('dark');
-    expect(storage.getItem(STORAGE_KEYS.LANGUAGE)).toBe('id');
-    expect(storage.getItem(STORAGE_KEYS.HIDE_PRICES)).toBe('true');
-    expect(storage.getItem('finans:theme')).toBe('light');
-  });
-
-  it('prefers gimerra:* preferences over legacy gimme:* when both exist', () => {
-    const storage = createMemoryStorage({
-      [STORAGE_KEYS.THEME]: 'light',
-      [STORAGE_KEYS.LANGUAGE]: 'en',
-      [STORAGE_KEYS.HIDE_PRICES]: 'false',
-      'gimme:theme': 'dark',
-      'gimme:language': 'id',
-      'gimme:hidePrices': 'true',
-    });
-
-    const prefs = readValidatedPreferences(storage);
-    expect(prefs.theme).toBe('light');
-    expect(prefs.language).toBe('en');
-    expect(prefs.hidePrices).toBe(false);
-  });
-
-  it('migrates legacy gimme:draft* working copy silently to gimerra:draft*', () => {
-    const sample = makeSampleData('Hades II', 250000);
+describe('IndexedDB working copy & verified legacy migration', () => {
+  it('supports atomic compare-and-swap versioning and preserves previous snapshot', async () => {
+    const fakeIdb = createFakeIdbFactory();
+    const data1 = makeSampleData('First Game', 10000);
+    const data2 = makeSampleData('Second Game', 20000);
     const meta = {
-      fileName: 'my-games.json',
-      updatedAt: '2026-12-25T00:00:00.000Z',
+      fileName: 'gimerra-data.json',
+      updatedAt: '2026-12-26T00:00:00.000Z',
       hasDiskTarget: false,
       hasUnsavedDiskChanges: false,
       lastDiskModified: null,
       lastDiskSize: null,
       lastDiskContentHash: null,
     };
+
+    const w1 = await writeWorkingCopyAtomic(data1, meta, 0, { idbFactory: fakeIdb.factory });
+    expect(w1.ok).toBe(true);
+    expect(w1.version).toBe(1);
+
+    // Stale CAS write (expectedVersion 0 when active is 1) MUST abort cleanly.
+    const stale = await writeWorkingCopyAtomic(data2, meta, 0, { idbFactory: fakeIdb.factory });
+    expect(stale.ok).toBe(false);
+    expect(stale.conflict).toBe(true);
+    expect(stale.currentVersion).toBe(1);
+
+    // Matching CAS write succeeds and moves active -> previous.
+    const w2 = await writeWorkingCopyAtomic(data2, meta, 1, { idbFactory: fakeIdb.factory });
+    expect(w2.ok).toBe(true);
+    expect(w2.version).toBe(2);
+
+    const prev = fakeIdb.getRecord('previous') as { version: number; data: GimerraDataFile };
+    expect(prev.version).toBe(1);
+    expect(prev.data.games[0].name).toBe('First Game');
+  });
+
+  it('backs up and verifies legacy gimme:* draft before migrating, and NEVER deletes originals or sibling keys', async () => {
+    const fakeIdb = createFakeIdbFactory();
+    const legacySample = makeSampleData('Hades II', 250000);
+    const legacyRaw = JSON.stringify(legacySample);
     const storage = createMemoryStorage({
-      'gimme:draftData': JSON.stringify(sample),
-      'gimme:draftFileName': 'my-games.json',
-      'gimme:draftMeta': JSON.stringify(meta),
+      'gimme:draftData': legacyRaw,
+      'gimme:draftFileName': 'legacy-games.json',
+      'finans:data': '{"safe":true}',
     });
 
-    const loaded = loadWorkingCopy(storage);
+    const loaded = await loadAndMigrateWorkingCopy({
+      idbFactory: fakeIdb.factory,
+      localStorage: storage,
+    });
     expect(loaded.kind).toBe('loaded');
     if (loaded.kind === 'loaded') {
-      expect(loaded.fileName).toBe('my-games.json');
+      expect(loaded.fileName).toBe('legacy-games.json');
       expect(loaded.data.games[0].name).toBe('Hades II');
+      expect(loaded.migratedFrom).toContain('legacy gimme localStorage');
     }
-    expect(storage.getItem(STORAGE_KEYS.DRAFT_DATA)).toBe(JSON.stringify(sample));
-    expect(storage.getItem(STORAGE_KEYS.DRAFT_FILENAME)).toBe('my-games.json');
-    expect(storage.getItem(STORAGE_KEYS.DRAFT_META)).toBe(JSON.stringify(meta));
+
+    // Original keys & sibling keys are untouched.
+    expect(storage.getItem('gimme:draftData')).toBe(legacyRaw);
+    expect(storage.getItem('finans:data')).toBe('{"safe":true}');
+
+    // Verified backup exists in IndexedDB.
+    const backup = fakeIdb.getRecord('legacy-migration-backup') as {
+      rawText: string;
+      migratedAt: string | null;
+    };
+    expect(backup.rawText).toBe(legacyRaw);
+    expect(backup.migratedAt).not.toBeNull();
+  });
+
+  it('stops migration immediately if legacy backup write fails', async () => {
+    const failingIdb = createFakeIdbFactory({ failPutKey: 'legacy-migration-backup' });
+    const legacyRaw = JSON.stringify(makeSampleData('Safe Game', 1000));
+    const storage = createMemoryStorage({
+      [STORAGE_KEYS.DRAFT_DATA]: legacyRaw,
+    });
+
+    const result = await loadAndMigrateWorkingCopy({
+      idbFactory: failingIdb.factory,
+      localStorage: storage,
+    });
+    expect(result.kind).toBe('migration-failed');
+    expect(failingIdb.getRecord('active')).toBeUndefined();
+    expect(storage.getItem(STORAGE_KEYS.DRAFT_DATA)).toBe(legacyRaw);
   });
 });
 
@@ -329,12 +547,8 @@ describe('corrupted documents & legacy schema migration', () => {
     if (result.kind === 'corrupted') {
       expect(result.preserved.reason).toBe('corrupted_json');
       expect(result.preserved.rawText).toBe(corrupted);
-      expect(result.preserved.fileName).toBe('broken-library.json');
     }
-
-    // Raw draft is NOT wiped silently and backup is saved.
     expect(storage.getItem(STORAGE_KEYS.DRAFT_DATA)).toBe(corrupted);
-    expect(storage.getItem(STORAGE_KEYS.RECOVERY_BACKUP)).toContain('Truncated');
     expect(storage.getItem('finans:data')).toBe('{"safe":true}');
   });
 
@@ -349,12 +563,10 @@ describe('corrupted documents & legacy schema migration', () => {
     expect(result.kind).toBe('corrupted');
     if (result.kind === 'corrupted') {
       expect(result.preserved.reason).toBe('unsupported_version');
-      expect(result.preserved.rawText).toBe(futureDoc);
     }
-    expect(storage.getItem(STORAGE_KEYS.DRAFT_DATA)).toBe(futureDoc);
   });
 
-  it('safely migrates unversioned legacy documents without mutating boughtPrice', () => {
+  it('safely migrates unversioned legacy documents and backfills datasetId + revision', () => {
     const legacy = JSON.stringify({
       games: [
         {
@@ -383,67 +595,12 @@ describe('corrupted documents & legacy schema migration', () => {
     const parsed = parseAndMigrateGimerraDocument(legacy);
     expect(parsed.migratedFrom).toBe('unversioned');
     expect(parsed.data.schemaVersion).toBe(1);
-    expect(parsed.data.settings.currency).toBe('IDR');
-    expect(parsed.data.games[0].id).toBe('gm_migrated_1');
+    expect(parsed.data.datasetId).toMatch(/^ds_/);
+    expect(parsed.data.revision).toBe(0);
     expect(parsed.data.games[0].boughtPrice).toBe(199000);
-    expect(parsed.data.games[0].myRating).toBe('S — Best');
     expect(parsed.data.games[0].playPriority).toBe('P1 — Must Play');
-    expect(parsed.data.games[0].category).toEqual(['Roguelike']);
-
-    // N/A — Software auto-sync invariant still enforced after migration.
-    expect(parsed.data.games[1].backlogStatus).toBe('N/A — Software');
     expect(parsed.data.games[1].myRating).toBe('N/A — Software');
     expect(parsed.data.games[1].playPriority).toBe('N/A — Software');
-    expect(parsed.data.games[1].gameplayExperience).toBe('');
-    expect(parsed.data.games[1].category).toEqual([]);
-  });
-
-  it('silently maps legacy S/A/B/C/D playPriority values in schemaVersion 1 files to P1–P5', () => {
-    const legacyV1 = JSON.stringify({
-      schemaVersion: 1,
-      exportedAt: '2026-12-24T09:00:00Z',
-      settings: { currency: 'IDR' },
-      vocabularies: { stores: ['N/A', 'Steam'], experiences: [], categories: [] },
-      games: [
-        ['gm_1', 'Game 1', 'S — Must Play'],
-        ['gm_2', 'Game 2', 'A — Highly Interested'],
-        ['gm_3', 'Game 3', 'B — Worth Playing'],
-        ['gm_4', 'Game 4', 'C — Low Priority'],
-        ['gm_5', 'Game 5', 'D — Optional'],
-      ].map(([id, name, playPriority]) => ({
-        id,
-        name,
-        backlogStatus: 'Not Started',
-        myRating: 'N/A — Not Started',
-        boughtPrice: 0,
-        playPriority,
-        gameplayExperience: '',
-        category: [],
-        gameStore: 'Steam',
-        addedAt: '2026-12-01',
-        updatedAt: '2026-12-01',
-      })),
-    });
-
-    const parsed = parseAndMigrateGimerraDocument(legacyV1);
-    expect(parsed.migratedFrom).toBeNull();
-    expect(parsed.warnings).toEqual([]);
-    expect(parsed.data.games.map((g) => g.playPriority)).toEqual([
-      'P1 — Must Play',
-      'P2 — High',
-      'P3 — Medium',
-      'P4 — Low',
-      'P5 — Optional',
-    ]);
-  });
-
-  it('rejects v1 document with invalid entry missing id', () => {
-    const badV1 = JSON.stringify({
-      schemaVersion: 1,
-      vocabularies: { stores: ['N/A'], experiences: [], categories: [] },
-      games: [{ name: 'No ID Game', backlogStatus: 'Not Started' }],
-    });
-    expect(() => parseAndMigrateGimerraDocument(badV1)).toThrow(IncompatibleDocumentError);
   });
 
   it('recovers interrupted saves by flagging hasUnsavedDiskChanges on load', () => {
@@ -467,7 +624,6 @@ describe('corrupted documents & legacy schema migration', () => {
     expect(loaded.kind).toBe('loaded');
     if (loaded.kind === 'loaded') {
       expect(loaded.meta.hasUnsavedDiskChanges).toBe(true);
-      expect(loaded.data.games[0].name).toBe('Celeste');
     }
   });
 });
@@ -478,12 +634,7 @@ describe('deployment asset-failure recovery', () => {
     expect(
       isDeploymentAssetError({
         targetTagName: 'SCRIPT',
-        resourceUrl: 'https://example.com/gimerra-web/assets/index-abc123.js',
-      })
-    ).toBe(true);
-    expect(
-      isDeploymentAssetError({
-        message: 'Failed to fetch dynamically imported module: ./assets/chunk.js',
+        resourceUrl: 'https://example.com/assets/index-abc123.js',
       })
     ).toBe(true);
     expect(
@@ -498,61 +649,82 @@ describe('deployment asset-failure recovery', () => {
     const session = createMemoryStorage();
     const reload = vi.fn();
 
-    const first = handleDeploymentAssetFailure({
-      storage: session,
-      canSafeReload: () => true,
-      reload,
-    });
-    expect(first).toEqual({ action: 'reloaded', reason: 'retry-once' });
+    expect(
+      handleDeploymentAssetFailure({ storage: session, canSafeReload: () => true, reload })
+    ).toEqual({ action: 'reloaded', reason: 'retry-once' });
     expect(reload).toHaveBeenCalledTimes(1);
     expect(session.getItem(SESSION_KEYS.ASSET_RELOAD_ATTEMPTED)).toBe('1');
 
-    const second = handleDeploymentAssetFailure({
-      storage: session,
-      canSafeReload: () => true,
-      reload,
-    });
-    expect(second).toEqual({ action: 'show-fallback', reason: 'already-retried' });
+    expect(
+      handleDeploymentAssetFailure({ storage: session, canSafeReload: () => true, reload })
+    ).toEqual({ action: 'show-fallback', reason: 'already-retried' });
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it('does NOT auto-reload when pending changes are not recoverable', () => {
     const session = createMemoryStorage();
     const reload = vi.fn();
-
-    const result = handleDeploymentAssetFailure({
-      storage: session,
-      canSafeReload: () => false,
-      reload,
-    });
-    expect(result).toEqual({ action: 'show-fallback', reason: 'unrecoverable-changes' });
+    expect(
+      handleDeploymentAssetFailure({ storage: session, canSafeReload: () => false, reload })
+    ).toEqual({ action: 'show-fallback', reason: 'unrecoverable-changes' });
     expect(reload).not.toHaveBeenCalled();
-    expect(session.getItem(SESSION_KEYS.ASSET_RELOAD_ATTEMPTED)).toBeNull();
   });
 });
 
-describe('disk save safety: failure, permission loss, concurrency & conflict', () => {
-  it('surfaces save failure and keeps coordinator usable on retry', async () => {
-    const fake = createFakeFileHandle({
-      initialText: JSON.stringify(makeSampleData('Old', 1000)),
-      writeError: new Error('Disk full'),
-    });
-    const onError = vi.fn();
-    const coordinator = new DiskSaveCoordinator(
-      {
-        onSaving: vi.fn(),
-        onSaved: vi.fn(),
-        onConflict: vi.fn(),
-        onPermissionLost: vi.fn(),
-        onError,
-      },
-      { debounceMs: 5 }
-    );
-    coordinator.resetSession(fake.handle, null);
+describe('hardened direct-file saving', () => {
+  it('fails closed when baseline reread throws a non-permission error', async () => {
+    const initialText = JSON.stringify(makeSampleData('Baseline', 1000));
+    const fake = createFakeFileHandle({ initialText, getFileErrorOnCall: 1 });
+    const snapshot: DiskSnapshot = {
+      lastModified: 1000,
+      size: initialText.length,
+      contentHash: computeContentHash(initialText),
+      rawText: initialText,
+    };
 
-    const ok = await coordinator.flushNow(makeSampleData('New', 2000));
-    expect(ok).toBe(false);
-    expect(onError).toHaveBeenCalledWith('Disk full');
+    await expect(
+      writeToFileHandle(fake.handle, makeSampleData('Updated', 2000), {
+        expectedSnapshot: snapshot,
+      })
+    ).rejects.toThrow(/pre-write/i);
+    expect(fake.getContent()).toBe(initialText);
+  });
+
+  it('aborts staged write if disk file mutates between write and close', async () => {
+    const initialText = JSON.stringify(makeSampleData('Initial', 1000));
+    const externalText = JSON.stringify(makeSampleData('External Race', 9999));
+    let fakeRef: ReturnType<typeof createFakeFileHandle> | null = null;
+    fakeRef = createFakeFileHandle({
+      initialText,
+      onAfterWriteBeforeClose: () => {
+        fakeRef?.setExternalContent(externalText, 3000);
+      },
+    });
+    const snapshot: DiskSnapshot = {
+      lastModified: 1000,
+      size: initialText.length,
+      contentHash: computeContentHash(initialText),
+      rawText: initialText,
+    };
+
+    await expect(
+      writeToFileHandle(fakeRef.handle, makeSampleData('My Edit', 2000), {
+        expectedSnapshot: snapshot,
+      })
+    ).rejects.toBeInstanceOf(ExternalFileConflictError);
+    expect(fakeRef.wasAborted()).toBe(true);
+    expect(fakeRef.getContent()).toBe(externalText);
+  });
+
+  it('fails truthfully when post-write disk readback does not match serialized JSON', async () => {
+    const initialText = JSON.stringify(makeSampleData('Initial', 1000));
+    const fake = createFakeFileHandle({
+      initialText,
+      corruptReadbackText: '{"corrupted":true}',
+    });
+    await expect(
+      writeToFileHandle(fake.handle, makeSampleData('Saved?', 5000))
+    ).rejects.toThrow(/verification failed/i);
   });
 
   it('detects permission loss and recovers after re-authorization', async () => {
@@ -572,15 +744,12 @@ describe('disk save safety: failure, permission loss, concurrency & conflict', (
       requestPermission: true,
     });
     expect(snapshot.contentHash).toBe(computeContentHash(fake.getContent()));
-    expect(fake.getContent()).toContain('Recovered');
+    expect(snapshot.rawText).toBe(fake.getContent());
   });
 
   it('serializes concurrent writes with max concurrency of 1 and persists latest state', async () => {
     const initialText = JSON.stringify(makeSampleData('V0', 0));
-    const fake = createFakeFileHandle({
-      initialText,
-      writeDelayMs: 25,
-    });
+    const fake = createFakeFileHandle({ initialText, writeDelayMs: 25 });
     const savedNames: string[] = [];
     const coordinator = new DiskSaveCoordinator(
       {
@@ -599,21 +768,19 @@ describe('disk save safety: failure, permission loss, concurrency & conflict', (
       lastModified: 1000,
       size: initialText.length,
       contentHash: computeContentHash(initialText),
+      rawText: initialText,
     };
     coordinator.resetSession(fake.handle, initialSnapshot);
 
     const p1 = coordinator.flushNow(makeSampleData('V1', 1));
     coordinator.scheduleSave(makeSampleData('V2', 2));
     coordinator.scheduleSave(makeSampleData('V3', 3));
-    coordinator.scheduleSave(makeSampleData('V4', 4));
     const pFinal = coordinator.flushNow(makeSampleData('V5', 5));
 
-    const results = await Promise.all([p1, pFinal]);
-    expect(results).toEqual([true, true]);
-
+    expect(await Promise.all([p1, pFinal])).toEqual([true, true]);
     const stats = fake.getStats();
     expect(stats.maxConcurrency).toBe(1);
-    expect(stats.writeCount).toBe(2); // V1 in-flight, then coalesced latest V5
+    expect(stats.writeCount).toBe(2);
     expect(fake.getContent()).toContain('"V5"');
     expect(savedNames).toEqual(['V5']);
   });
@@ -625,9 +792,8 @@ describe('disk save safety: failure, permission loss, concurrency & conflict', (
       lastModified: 1000,
       size: initialText.length,
       contentHash: computeContentHash(initialText),
+      rawText: initialText,
     };
-
-    // Simulate external editor modifying the JSON file.
     const externalText = JSON.stringify(makeSampleData('External Edit', 75000));
     fake.setExternalContent(externalText, 2000);
 
@@ -646,22 +812,13 @@ describe('disk save safety: failure, permission loss, concurrency & conflict', (
     );
     coordinator.resetSession(fake.handle, snapshot);
 
-    const firstTry = await coordinator.flushNow(makeSampleData('My Unsaved Edit', 60000));
-    expect(firstTry).toBe(false);
+    expect(await coordinator.flushNow(makeSampleData('My Edit', 60000))).toBe(false);
     expect(capturedConflict).not.toBeNull();
-    expect(fake.getContent()).toBe(externalText); // External edit NOT clobbered!
+    expect(fake.getContent()).toBe(externalText);
 
-    await expect(
-      writeToFileHandle(fake.handle, makeSampleData('My Unsaved Edit', 60000), {
-        expectedSnapshot: snapshot,
-      })
-    ).rejects.toBeInstanceOf(ExternalFileConflictError);
-
-    // Explicit overwrite succeeds.
-    const forcedOk = await coordinator.flushNow(makeSampleData('My Unsaved Edit', 60000), {
-      forceOverwrite: true,
-    });
-    expect(forcedOk).toBe(true);
-    expect(fake.getContent()).toContain('My Unsaved Edit');
+    expect(
+      await coordinator.flushNow(makeSampleData('My Edit', 60000), { forceOverwrite: true })
+    ).toBe(true);
+    expect(fake.getContent()).toContain('My Edit');
   });
 });

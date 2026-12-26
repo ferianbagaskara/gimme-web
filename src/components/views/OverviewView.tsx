@@ -112,16 +112,18 @@ export function OverviewView({
   const hasMorePlaying = stats.playing.length > MAX_CURRENTLY_PLAYING;
 
   return (
-    <div className="space-y-4 md:space-y-5">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-[20px] font-bold leading-snug tracking-tight text-ink">{t.overview}</h1>
+    <div>
+      <div className="mb-3 flex items-center justify-between gap-3 lg:h-[26px]">
+        <h1 className="text-[20px] font-semibold leading-[26px] tracking-[-0.025em] text-ink">
+          {t.overview}
+        </h1>
       </div>
 
-      {/* KPI Grid */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:gap-5 lg:grid-cols-4">
-        <div className="flex flex-col justify-between rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
+      {/* KPI Grid — aligned at desktop y=128px, min-height 156px */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="flex min-h-[156px] flex-col justify-between rounded-2xl border border-hairline bg-surface p-4 md:rounded-3xl md:p-5">
           <div className="text-xs font-medium text-muted">{t.playableLibrary}</div>
-          <div className="mt-2 text-[30px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean">
+          <div className="mt-2 text-[24px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean lg:text-[30px]">
             {stats.playableCount}
           </div>
           <div className="mt-2 min-h-[1rem] text-xs text-muted">
@@ -134,25 +136,19 @@ export function OverviewView({
           </div>
         </div>
 
-        <div className="flex flex-col justify-between rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
+        <div className="flex min-h-[156px] flex-col justify-between rounded-2xl border border-hairline bg-surface p-4 md:rounded-3xl md:p-5">
           <div className="text-xs font-medium text-muted">{t.completionRate}</div>
-          <div className="mt-2 text-[30px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean">
+          <div className="mt-2 text-[24px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean lg:text-[30px]">
             {stats.completionRate}%
           </div>
           <div className="mt-3 space-y-1.5">
-            <div
-              role="progressbar"
+            <meter
+              min={0}
+              max={100}
+              value={stats.completionRate}
               aria-label={t.completionRate}
-              aria-valuenow={stats.completionRate}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              className="h-2 w-full overflow-hidden rounded-full bg-subtle"
-            >
-              <div
-                className="h-full rounded-full bg-tier-a transition-all duration-300"
-                style={{ width: `${stats.completionRate}%` }}
-              />
-            </div>
+              className="gimerra-meter gimerra-meter-tier-a h-2 w-full"
+            />
             <div className="text-xs text-muted">
               <span className="tabular-nums-clean">{stats.completedCount}</span> {t.completedOf}{' '}
               <span className="tabular-nums-clean">{stats.playableCount}</span>
@@ -160,11 +156,11 @@ export function OverviewView({
           </div>
         </div>
 
-        <div className="flex flex-col justify-between rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
+        <div className="flex min-h-[156px] flex-col justify-between rounded-2xl border border-hairline bg-surface p-4 md:rounded-3xl md:p-5">
           <div className="text-xs font-medium text-muted">{t.unplayedBacklog}</div>
           <div
             title={formatPrice(stats.unplayedAmount, currency, hidePrices)}
-            className="mt-2 truncate text-[30px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean"
+            className="mt-2 truncate text-[24px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean lg:text-[30px]"
           >
             {formatPrice(stats.unplayedAmount, currency, hidePrices)}
           </div>
@@ -173,14 +169,14 @@ export function OverviewView({
           </div>
         </div>
 
-        <div className="flex flex-col justify-between rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
+        <div className="flex min-h-[156px] flex-col justify-between rounded-2xl border border-hairline bg-surface p-4 md:rounded-3xl md:p-5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-muted">{t.needsAiFill}</span>
             {stats.aiFillCount > 0 && (
               <span className="h-2 w-2 shrink-0 rounded-full bg-coral" aria-hidden="true" />
             )}
           </div>
-          <div className="mt-2 text-[30px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean">
+          <div className="mt-2 text-[24px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean lg:text-[30px]">
             {stats.aiFillCount}
           </div>
           <div className="mt-2">
@@ -197,14 +193,14 @@ export function OverviewView({
       </section>
 
       {/* Currently Playing */}
-      <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
+      <section className="mt-4 rounded-2xl border border-hairline bg-surface p-4 md:rounded-3xl md:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span
               className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT_COLOR.Playing}`}
               aria-hidden="true"
             />
-            <h2 className="text-base font-semibold tracking-tight text-ink">{t.currentlyPlaying}</h2>
+            <h2 className="text-[16px] font-semibold tracking-tight text-ink">{t.currentlyPlaying}</h2>
             <span className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-muted-subtle tabular-nums-clean">
               {stats.playing.length}
             </span>
@@ -280,9 +276,9 @@ export function OverviewView({
       </section>
 
       {/* Up Next — Must Play */}
-      <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
+      <section className="mt-4 rounded-2xl border border-hairline bg-surface p-4 md:rounded-3xl md:p-5">
         <div className="flex items-center gap-2">
-          <h2 className="text-base font-semibold tracking-tight text-ink">{t.upNextMustPlay}</h2>
+          <h2 className="text-[16px] font-semibold tracking-tight text-ink">{t.upNextMustPlay}</h2>
           <span className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-muted-subtle tabular-nums-clean">
             {stats.upNext.length}
           </span>
@@ -356,13 +352,13 @@ export function OverviewView({
       </section>
 
       {/* Replay Later Strip */}
-      <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
+      <section className="mt-4 rounded-2xl border border-hairline bg-surface p-4 md:rounded-3xl md:p-5">
         <div className="flex items-center gap-2">
           <span
             className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT_COLOR['Replay Later']}`}
             aria-hidden="true"
           />
-          <h2 className="text-base font-semibold tracking-tight text-ink">{t.replayLater}</h2>
+          <h2 className="text-[16px] font-semibold tracking-tight text-ink">{t.replayLater}</h2>
           <span className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-muted-subtle tabular-nums-clean">
             {stats.replayLater.length}
           </span>

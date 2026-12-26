@@ -33,6 +33,7 @@ import type {
   MyRating,
   PlayPriority,
 } from '../../types/game';
+import { AccessibleDialog } from '../AccessibleDialog';
 
 export interface GameFormModalProps {
   open: boolean;
@@ -176,19 +177,6 @@ export function GameFormModal({
     }
   }, [boughtPriceText]);
 
-  useEffect(() => {
-    if (!open) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose]);
-
   const storeOptions = useMemo(() => {
     const extras: string[] = ['N/A'];
     if (mode === 'edit' && initialGame?.gameStore) {
@@ -212,8 +200,6 @@ export function GameFormModal({
     }
     return mergeWithCurrent(vocabularies.categories, extras);
   }, [vocabularies.categories, mode, initialGame]);
-
-  if (!open) return null;
 
   const isSoftware = backlogStatus === 'N/A — Software';
   const currencySymbol = CURRENCY_META[currency].symbol;
@@ -330,34 +316,29 @@ export function GameFormModal({
     'h-11 w-full rounded-xl border border-hairline bg-elevated px-3 text-sm text-ink placeholder:text-muted focus:border-coral disabled:cursor-not-allowed disabled:bg-subtle disabled:text-muted lg:h-10';
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
+    <AccessibleDialog
+      open={open}
+      onClose={onClose}
+      labelledBy="game-form-modal-title"
+      maxWidthClass="max-w-[560px]"
+      initialFocusRef={nameInputRef}
+      overlayClassName="flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
+      panelClassName="flex max-h-[92vh] flex-col overflow-hidden rounded-t-2xl border border-hairline bg-surface sm:rounded-3xl"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="game-form-modal-title"
-        className="flex max-h-[92vh] w-full max-w-[560px] flex-col overflow-hidden rounded-t-2xl border border-hairline bg-surface sm:rounded-3xl"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-hairline px-5 py-4 sm:p-5">
-          <h2 id="game-form-modal-title" className="text-base font-bold text-ink">
-            {mode === 'edit' ? t.editGameTitle : t.addGameTitle}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t.cancel}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-hairline bg-elevated text-muted transition-colors hover:bg-subtle hover:text-ink lg:h-10 lg:w-10"
-          >
-            <X className="h-4 w-4" strokeWidth={1.75} />
-          </button>
-        </div>
+      {/* Header */}
+      <div className="flex items-center justify-between border-b border-hairline px-4 py-4 sm:p-5">
+        <h2 id="game-form-modal-title" className="text-[16px] font-semibold text-ink">
+          {mode === 'edit' ? t.editGameTitle : t.addGameTitle}
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t.cancel}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-hairline bg-elevated text-muted transition-colors hover:bg-subtle hover:text-ink lg:h-10 lg:w-10"
+        >
+          <X className="h-4 w-4" strokeWidth={1.75} />
+        </button>
+      </div>
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
@@ -379,7 +360,6 @@ export function GameFormModal({
                   }
                 }}
                 placeholder={t.gameNamePlaceholder}
-                autoFocus
                 className={`${inputClassName} ${
                   nameError ? 'border-coral focus:border-coral' : ''
                 }`}
@@ -628,7 +608,6 @@ export function GameFormModal({
             </div>
           </div>
         </form>
-      </div>
-    </div>
+    </AccessibleDialog>
   );
 }

@@ -22,15 +22,30 @@ const STATUS_ORDER: BacklogStatus[] = [
   'N/A — Software',
 ];
 
+const STATUS_METER_CLASS: Record<BacklogStatus, string> = {
+  Completed: 'gimerra-meter-tier-a',
+  Playing: 'gimerra-meter-tier-s',
+  'Not Started': 'gimerra-meter-tier-b',
+  'On Hold': 'gimerra-meter-tier-c',
+  'Replay Later': 'gimerra-meter-coral',
+  Abandoned: 'gimerra-meter-tier-d',
+  'N/A — Software': 'gimerra-meter-muted',
+};
+
+const STATUS_FILL_CLASS: Record<BacklogStatus, string> = {
+  Completed: 'fill-tier-a',
+  Playing: 'fill-tier-s',
+  'Not Started': 'fill-tier-b',
+  'On Hold': 'fill-tier-c',
+  'Replay Later': 'fill-coral',
+  Abandoned: 'fill-tier-d',
+  'N/A — Software': 'fill-muted',
+};
+
 function formatPct(part: number, total: number): string {
   if (total <= 0 || part <= 0) return '0%';
   const pct = (part / total) * 100;
   return pct >= 10 || Number.isInteger(pct) ? `${Math.round(pct)}%` : `${pct.toFixed(1)}%`;
-}
-
-function barWidth(part: number, total: number): string {
-  if (total <= 0 || part <= 0) return '0%';
-  return `${Math.min(100, (part / total) * 100)}%`;
 }
 
 export function InsightsView({ games, currency, hidePrices, lang }: InsightsViewProps) {
@@ -170,12 +185,33 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
     };
   }, [filteredGames, excludeSoftware]);
 
+  const healthSegments = useMemo(() => {
+    const active = metrics.healthRows.filter((row) => row.count > 0);
+    if (active.length === 0 || metrics.totalCount <= 0) return [];
+    const totalWidth = 1000;
+    const gap = active.length > 1 ? 4 : 0;
+    const usableWidth = totalWidth - gap * (active.length - 1);
+    let cursor = 0;
+    return active.map((row) => {
+      const segWidth = Math.max(0, (row.count / metrics.totalCount) * usableWidth);
+      const seg = {
+        ...row,
+        x: cursor,
+        width: segWidth,
+      };
+      cursor += segWidth + gap;
+      return seg;
+    });
+  }, [metrics.healthRows, metrics.totalCount]);
+
   return (
-    <div className="space-y-4 md:space-y-5">
-      {/* Top Bar */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div>
+      {/* Top Bar — matches desktop h1 row height (26px) so KPIs align at y=128px */}
+      <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between lg:h-[26px]">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h1 className="text-[20px] font-bold leading-snug tracking-tight text-ink">{t.insights}</h1>
+          <h1 className="text-[20px] font-semibold leading-[26px] tracking-[-0.025em] text-ink">
+            {t.insights}
+          </h1>
           {excludeSoftware && softwareCount > 0 && (
             <span className="text-xs font-medium text-muted tabular-nums-clean">
               {softwareCount} {t.softwareHidden}
@@ -188,7 +224,7 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
           role="switch"
           aria-checked={excludeSoftware}
           onClick={() => setExcludeSoftware((prev) => !prev)}
-          className={`inline-flex min-h-[44px] w-fit cursor-pointer items-center gap-2.5 rounded-full border px-3.5 py-2 text-xs font-medium transition-colors lg:min-h-[40px] ${
+          className={`inline-flex min-h-[44px] w-fit items-center gap-2.5 rounded-full border px-3.5 py-2 text-xs font-medium transition-colors lg:-my-[7px] lg:h-10 lg:min-h-[40px] ${
             excludeSoftware
               ? 'border-active-pill bg-active-pill text-active-ink'
               : 'border-hairline bg-surface text-muted hover:bg-subtle hover:text-ink'
@@ -227,16 +263,16 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
         </div>
       ) : (
         <>
-          {/* 3 Spend KPIs */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 md:gap-5">
-            <div className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
+          {/* 3 Spend KPIs — aligned at desktop y=128px, min-height 156px */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="flex min-h-[156px] flex-col justify-between rounded-2xl border border-hairline bg-surface p-4 md:rounded-3xl md:p-5">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-medium text-muted">{t.totalSpent}</p>
                 <Wallet className="h-4 w-4 shrink-0 text-muted" strokeWidth={1.75} />
               </div>
               <p
                 title={formatPrice(metrics.totalSpent, currency, hidePrices)}
-                className="mt-2 truncate text-[30px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean"
+                className="mt-2 truncate text-[24px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean lg:text-[30px]"
               >
                 {formatPrice(metrics.totalSpent, currency, hidePrices)}
               </p>
@@ -245,11 +281,11 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
               </p>
             </div>
 
-            <div className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
+            <div className="flex min-h-[156px] flex-col justify-between rounded-2xl border border-hairline bg-surface p-4 md:rounded-3xl md:p-5">
               <p className="text-xs font-medium text-muted">{t.averagePrice}</p>
               <p
                 title={formatPrice(metrics.averagePrice, currency, hidePrices)}
-                className="mt-2 truncate text-[30px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean"
+                className="mt-2 truncate text-[24px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean lg:text-[30px]"
               >
                 {formatPrice(metrics.averagePrice, currency, hidePrices)}
               </p>
@@ -258,9 +294,9 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
               </p>
             </div>
 
-            <div className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
+            <div className="flex min-h-[156px] flex-col justify-between rounded-2xl border border-hairline bg-surface p-4 md:rounded-3xl md:p-5">
               <p className="text-xs font-medium text-muted">{t.freeGames}</p>
-              <p className="mt-2 text-[30px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean">
+              <p className="mt-2 text-[24px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean lg:text-[30px]">
                 {metrics.freeCount}
               </p>
               <p className="mt-1 text-xs text-muted tabular-nums-clean">
@@ -269,38 +305,46 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
             </div>
           </div>
 
-          {/* Backlog Health */}
-          <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
+          {/* Backlog Health (CSP-safe SVG stacked bar) */}
+          <section className="mt-4 rounded-2xl border border-hairline bg-surface p-4 md:rounded-3xl md:p-5">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-ink">{t.backlogHealth}</h2>
+              <h2 className="text-[16px] font-semibold text-ink">{t.backlogHealth}</h2>
               <span className="text-xs font-medium text-muted tabular-nums-clean">
                 {metrics.totalCount} {t.gamesUnit}
               </span>
             </div>
 
-            <div
-              className="mt-4 flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-subtle"
-              role="img"
-              aria-label={t.backlogHealth}
-            >
-              {metrics.healthRows
-                .filter((row) => row.count > 0)
-                .map((row) => (
-                  <div
-                    key={row.status}
-                    title={`${getBacklogStatusLabel(row.status, lang)}: ${row.count} (${formatPct(
-                      row.count,
-                      metrics.totalCount,
-                    )})`}
-                    className={`h-full transition-all ${STATUS_DOT_COLOR[row.status]}`}
-                    style={{ width: barWidth(row.count, metrics.totalCount) }}
-                  />
+            <div className="mt-4 h-3 w-full overflow-hidden rounded-full bg-subtle">
+              <svg
+                viewBox="0 0 1000 12"
+                preserveAspectRatio="none"
+                role="img"
+                aria-label={t.backlogHealth}
+                className="block h-full w-full"
+              >
+                {healthSegments.map((seg) => (
+                  <rect
+                    key={seg.status}
+                    x={seg.x}
+                    y={0}
+                    width={seg.width}
+                    height={12}
+                    className={STATUS_FILL_CLASS[seg.status]}
+                  >
+                    <title>
+                      {`${getBacklogStatusLabel(seg.status, lang)}: ${seg.count} (${formatPct(
+                        seg.count,
+                        metrics.totalCount
+                      )})`}
+                    </title>
+                  </rect>
                 ))}
+              </svg>
             </div>
 
             <div className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-4">
               {metrics.healthRows.map((row) => (
-                <div key={row.status} className="flex items-center justify-between gap-2 min-w-0">
+                <div key={row.status} className="flex min-w-0 items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <span
                       className={`h-2.5 w-2.5 shrink-0 rounded-full ${STATUS_DOT_COLOR[row.status]}`}
@@ -319,12 +363,12 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
           </section>
 
           {/* Spend Breakdown */}
-          <div className="grid grid-cols-1 gap-4 md:gap-5 lg:grid-cols-2">
+          <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
             {/* Spend by Status */}
-            <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
+            <section className="rounded-2xl border border-hairline bg-surface p-4 md:rounded-3xl md:p-5">
               <div className="flex items-center gap-2">
                 <PieChart className="h-4 w-4 text-muted" strokeWidth={1.75} />
-                <h2 className="text-base font-semibold text-ink">{t.spendByStatus}</h2>
+                <h2 className="text-[16px] font-semibold text-ink">{t.spendByStatus}</h2>
               </div>
 
               <div className="mt-5 space-y-4">
@@ -351,22 +395,23 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
                         </span>
                       </div>
                     </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-subtle">
-                      <div
-                        className={`h-full rounded-full ${STATUS_DOT_COLOR[row.status]}`}
-                        style={{ width: barWidth(row.spend, metrics.totalSpent) }}
-                      />
-                    </div>
+                    <meter
+                      min={0}
+                      max={Math.max(metrics.totalSpent, 1)}
+                      value={row.spend}
+                      aria-label={getBacklogStatusLabel(row.status, lang)}
+                      className={`gimerra-meter h-2 w-full ${STATUS_METER_CLASS[row.status]}`}
+                    />
                   </div>
                 ))}
               </div>
             </section>
 
             {/* Spend by Store */}
-            <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
+            <section className="rounded-2xl border border-hairline bg-surface p-4 md:rounded-3xl md:p-5">
               <div className="flex items-center gap-2">
                 <BarChart3 className="h-4 w-4 text-muted" strokeWidth={1.75} />
-                <h2 className="text-base font-semibold text-ink">{t.spendByStore}</h2>
+                <h2 className="text-[16px] font-semibold text-ink">{t.spendByStore}</h2>
               </div>
 
               <div className="mt-5 space-y-4">
@@ -388,12 +433,13 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
                         </span>
                       </div>
                     </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-subtle">
-                      <div
-                        className="h-full rounded-full bg-active-pill"
-                        style={{ width: barWidth(row.spend, metrics.totalSpent) }}
-                      />
-                    </div>
+                    <meter
+                      min={0}
+                      max={Math.max(metrics.totalSpent, 1)}
+                      value={row.spend}
+                      aria-label={row.store}
+                      className="gimerra-meter gimerra-meter-active h-2 w-full"
+                    />
                   </div>
                 ))}
               </div>
@@ -401,12 +447,12 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
           </div>
 
           {/* S & A Rated Taste Profile */}
-          <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
+          <section className="mt-4 rounded-2xl border border-hairline bg-surface p-4 md:rounded-3xl md:p-5">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <div className="flex items-center gap-2">
                   <Sparkles className="h-4 w-4 text-muted" strokeWidth={1.75} />
-                  <h2 className="text-base font-semibold text-ink">{t.tasteProfile}</h2>
+                  <h2 className="text-[16px] font-semibold text-ink">{t.tasteProfile}</h2>
                 </div>
                 <p className="mt-1 text-xs text-muted">{t.tasteProfileSubtitle}</p>
               </div>
@@ -448,12 +494,13 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
                               {exp.count}
                             </span>
                           </div>
-                          <div className="h-2 w-full overflow-hidden rounded-full bg-subtle">
-                            <div
-                              className="h-full rounded-full bg-tier-a"
-                              style={{ width: barWidth(exp.count, metrics.maxExpCount) }}
-                            />
-                          </div>
+                          <meter
+                            min={0}
+                            max={Math.max(metrics.maxExpCount, 1)}
+                            value={exp.count}
+                            aria-label={exp.name}
+                            className="gimerra-meter gimerra-meter-tier-a h-2 w-full"
+                          />
                         </div>
                       ))}
                     </div>

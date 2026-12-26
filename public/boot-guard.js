@@ -1,6 +1,8 @@
 (function () {
   var PREFIX = 'gimerra:';
   var LEGACY_PREFIX = 'gimme:';
+  var DB_NAME = 'gimerra-working-copy';
+  var STORE_NAME = 'records';
   var RELOAD_FLAG = 'gimerra:assetReloadAttempted';
   var DRAFT_KEY = 'gimerra:draftData';
   var LEGACY_DRAFT_KEY = 'gimme:draftData';
@@ -70,7 +72,12 @@
         }
       }
     }
-    if (message && /failed to fetch dynamically imported module|importing a module script failed|loading chunk|unable to preload css/i.test(message)) {
+    if (
+      message &&
+      /failed to fetch dynamically imported module|importing a module script failed|loading chunk|unable to preload css/i.test(
+        message
+      )
+    ) {
       return true;
     }
     return false;
@@ -96,12 +103,7 @@
     return true;
   }
 
-  function downloadLocalDraft() {
-    var raw =
-      safeGet(getLocal, RECOVERY_KEY) ||
-      safeGet(getLocal, DRAFT_KEY) ||
-      safeGet(getLocal, LEGACY_RECOVERY_KEY) ||
-      safeGet(getLocal, LEGACY_DRAFT_KEY);
+  function triggerJsonDownload(raw) {
     if (!raw) return;
     try {
       var blob = new Blob([raw], { type: 'application/json' });
@@ -116,6 +118,79 @@
     } catch (_err) {
       // Ignore download errors in restricted environments.
     }
+  }
+
+  function readLocalFallbackRaw() {
+    return (
+      safeGet(getLocal, RECOVERY_KEY) ||
+      safeGet(getLocal, DRAFT_KEY) ||
+      safeGet(getLocal, LEGACY_RECOVERY_KEY) ||
+      safeGet(getLocal, LEGACY_DRAFT_KEY)
+    );
+  }
+
+  function readIdbDraftRaw(callback) {
+    try {
+      if (!window.indexedDB) {
+        callback(null);
+        return;
+      }
+      var req = window.indexedDB.open(DB_NAME, 1);
+      req.onerror = function () {
+        callback(null);
+      };
+      req.onupgradeneeded = function () {
+        // Do not create schema unnecessarily during fallback inspection.
+      };
+      req.onsuccess = function () {
+        var db = req.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          db.close();
+          callback(null);
+          return;
+        }
+        try {
+          var tx = db.transaction(STORE_NAME, 'readonly');
+          var store = tx.objectStore(STORE_NAME);
+          var recoveryReq = store.get('recovery');
+          var activeReq = store.get('active');
+          var recoveryRaw = null;
+          var activeRaw = null;
+          recoveryReq.onsuccess = function () {
+            if (recoveryReq.result && recoveryReq.result.doc && recoveryReq.result.doc.rawText) {
+              recoveryRaw = recoveryReq.result.doc.rawText;
+            }
+          };
+          activeReq.onsuccess = function () {
+            if (activeReq.result && activeReq.result.data) {
+              activeRaw = JSON.stringify(activeReq.result.data, null, 2) + '\n';
+            }
+          };
+          tx.oncomplete = function () {
+            db.close();
+            callback(recoveryRaw || activeRaw);
+          };
+          tx.onerror = function () {
+            db.close();
+            callback(null);
+          };
+        } catch (_txErr) {
+          db.close();
+          callback(null);
+        }
+      };
+    } catch (_err) {
+      callback(null);
+    }
+  }
+
+  function downloadLocalDraft() {
+    readIdbDraftRaw(function (idbRaw) {
+      var raw = idbRaw || readLocalFallbackRaw();
+      if (raw) {
+        triggerJsonDownload(raw);
+      }
+    });
   }
 
   function resetGimerraKeysOnly() {
@@ -145,6 +220,23 @@
     } catch (_err) {
       // Ignore sessionStorage errors.
     }
+    try {
+      if (window.indexedDB && typeof window.indexedDB.deleteDatabase === 'function') {
+        var delReq = window.indexedDB.deleteDatabase(DB_NAME);
+        delReq.onsuccess = function () {
+          window.location.reload();
+        };
+        delReq.onerror = function () {
+          window.location.reload();
+        };
+        delReq.onblocked = function () {
+          window.location.reload();
+        };
+        return;
+      }
+    } catch (_err) {
+      // Fall through to reload.
+    }
     window.location.reload();
   }
 
@@ -165,21 +257,6 @@
 
     fallbackShown = true;
 
-    var isDark = document.documentElement.classList.contains('dark');
-    var bgCanvas = isDark ? '#0F1115' : '#F6F7F9';
-    var bgSurface = isDark ? '#171A21' : '#FFFFFF';
-    var border = isDark ? '#2A303C' : '#E6E8EC';
-    var ink = isDark ? '#F3F4F6' : '#111111';
-    var muted = isDark ? '#9CA3AF' : '#6B7280';
-    var subtle = isDark ? '#222731' : '#EEF0F3';
-
-    var hasDraft = Boolean(
-      safeGet(getLocal, RECOVERY_KEY) ||
-        safeGet(getLocal, DRAFT_KEY) ||
-        safeGet(getLocal, LEGACY_RECOVERY_KEY) ||
-        safeGet(getLocal, LEGACY_DRAFT_KEY)
-    );
-
     while (root.firstChild) {
       root.removeChild(root.firstChild);
     }
@@ -187,74 +264,49 @@
     var wrap = document.createElement('div');
     wrap.setAttribute('role', 'alert');
     wrap.setAttribute('aria-live', 'assertive');
-    wrap.style.cssText =
-      'min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:' +
-      bgCanvas +
-      ';color:' +
-      ink +
-      ';font-family:"Plus Jakarta Sans",system-ui,-apple-system,sans-serif;';
+    wrap.className = 'gimerra-boot-fallback';
 
     var card = document.createElement('div');
-    card.style.cssText =
-      'max-width:480px;width:100%;border-radius:24px;border:1px solid ' +
-      border +
-      ';background:' +
-      bgSurface +
-      ';padding:28px;box-sizing:border-box;';
+    card.className = 'gimerra-boot-card';
 
     var title = document.createElement('h1');
     title.textContent = 'Gimerra could not start';
-    title.style.cssText = 'margin:0;font-size:20px;font-weight:700;letter-spacing:-0.01em;';
+    title.className = 'gimerra-boot-title';
     card.appendChild(title);
 
     var desc = document.createElement('p');
     desc.textContent =
       reason ||
       'A required application file failed to load or took too long to start. Your local data has not been cleared.';
-    desc.style.cssText = 'margin:10px 0 0;font-size:14px;line-height:1.5;color:' + muted + ';';
+    desc.className = 'gimerra-boot-desc';
     card.appendChild(desc);
 
     var actions = document.createElement('div');
-    actions.style.cssText = 'margin-top:20px;display:flex;flex-direction:column;gap:10px;';
+    actions.className = 'gimerra-boot-actions';
 
     var reloadBtn = document.createElement('button');
     reloadBtn.type = 'button';
     reloadBtn.textContent = 'Reload page';
-    reloadBtn.style.cssText =
-      'width:100%;padding:12px 18px;border-radius:9999px;border:none;background:#FF8A4C;color:#111111;font-size:14px;font-weight:600;cursor:pointer;';
+    reloadBtn.className = 'gimerra-boot-btn gimerra-boot-btn-primary';
     reloadBtn.addEventListener('click', function () {
       window.location.reload();
     });
     actions.appendChild(reloadBtn);
 
-    if (hasDraft) {
-      var dlBtn = document.createElement('button');
-      dlBtn.type = 'button';
-      dlBtn.textContent = 'Download local Gimerra draft';
-      dlBtn.style.cssText =
-        'width:100%;padding:11px 18px;border-radius:9999px;border:1px solid ' +
-        border +
-        ';background:' +
-        subtle +
-        ';color:' +
-        ink +
-        ';font-size:14px;font-weight:500;cursor:pointer;';
-      dlBtn.addEventListener('click', downloadLocalDraft);
-      actions.appendChild(dlBtn);
-    }
+    var dlBtn = document.createElement('button');
+    dlBtn.type = 'button';
+    dlBtn.textContent = 'Download local Gimerra draft';
+    dlBtn.className = 'gimerra-boot-btn gimerra-boot-btn-secondary';
+    dlBtn.addEventListener('click', downloadLocalDraft);
+    actions.appendChild(dlBtn);
 
     var resetBtn = document.createElement('button');
     resetBtn.type = 'button';
     resetBtn.textContent = 'Reset Gimerra local data only';
-    resetBtn.style.cssText =
-      'width:100%;padding:11px 18px;border-radius:9999px;border:1px solid ' +
-      border +
-      ';background:transparent;color:' +
-      muted +
-      ';font-size:13px;font-weight:500;cursor:pointer;';
+    resetBtn.className = 'gimerra-boot-btn gimerra-boot-btn-ghost';
     resetBtn.addEventListener('click', function () {
       var confirmed = window.confirm(
-        'This deletes only Gimerra browser data (gimerra:* and legacy gimme:*). Other apps on this site such as FINANS will not be affected. Continue?'
+        'This deletes only Gimerra browser data (gimerra-working-copy IndexedDB, gimerra:* and legacy gimme:*). Other apps on this site will not be affected. Continue?'
       );
       if (confirmed) {
         resetGimerraKeysOnly();
@@ -266,7 +318,7 @@
 
     var note = document.createElement('p');
     note.textContent = 'Tip: If this persists after an update, try a hard refresh (Ctrl/Cmd+Shift+R).';
-    note.style.cssText = 'margin:16px 0 0;font-size:12px;color:' + muted + ';';
+    note.className = 'gimerra-boot-note';
     card.appendChild(note);
 
     wrap.appendChild(card);

@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { GameEntry, GimerraDataFile } from '../../types/game';
 import { applyApprovedFills } from './applyMerge';
 import { computeAiSyncDiff, stripJsonFences } from './diffEngine';
+import { buildAiSyncExportPayload, createAiSyncSession } from './promptBuilder';
 
-function createFixture(games: GameEntry[]): GimerraDataFile {
+function createFixture(games: GameEntry[], revision = 0): GimerraDataFile {
   return {
     schemaVersion: 1,
+    datasetId: 'ds_test_ai_sync',
+    revision,
     exportedAt: '2026-12-24T09:00:00Z',
     settings: { currency: 'IDR' },
     vocabularies: {
@@ -380,5 +383,117 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
     const report = computeAiSyncDiff(current, incoming);
     expect(report.fills).toEqual([]);
     expect(report.blocked).toEqual([]);
+  });
+
+  it('validates versioned aiSync export identity and rejects missing/wrong/stale sessions', () => {
+    const blankGame = createPlayableBlankGame();
+    const current = createFixture([blankGame], 3);
+    const session = createAiSyncSession(current);
+    const validPayload = buildAiSyncExportPayload(
+      {
+        ...current,
+        games: [{ ...blankGame, playPriority: 'P1 — Must Play' }],
+      },
+      session
+    );
+
+    const okReport = computeAiSyncDiff(current, JSON.stringify(validPayload), session);
+    expect(okReport.exportId).toBe(session.exportId);
+    expect(okReport.fills).toHaveLength(1);
+
+    // Missing aiSync envelope when session is required
+    expect(() =>
+      computeAiSyncDiff(current, JSON.stringify({ games: [blankGame] }), session)
+    ).toThrow(/Missing "aiSync"/i);
+
+    // Wrong datasetId
+    expect(() =>
+      computeAiSyncDiff(
+        current,
+        JSON.stringify({
+          ...validPayload,
+          aiSync: { ...session, datasetId: 'ds_other_library' },
+        }),
+        session
+      )
+    ).toThrow(/dataset ID/i);
+
+    // Stale baseRevision
+    expect(() =>
+      computeAiSyncDiff(
+        current,
+        JSON.stringify({
+          ...validPayload,
+          aiSync: { ...session, baseRevision: 2 },
+        }),
+        session
+      )
+    ).toThrow(/Stale AI Sync revision/i);
+
+    // Mismatched exportId
+    expect(() =>
+      computeAiSyncDiff(
+        current,
+        JSON.stringify({
+          ...validPayload,
+          aiSync: { ...session, exportId: 'sync_other_export' },
+        }),
+        session
+      )
+    ).toThrow(/export session ID/i);
+  });
+
+  it('rejects duplicate JSON keys and duplicate game IDs in incoming AI Sync JSON', () => {
+    const blankGame = createPlayableBlankGame();
+    const current = createFixture([blankGame]);
+
+    const dupKeys =
+      '{"games":[{"id":"gm_blank","playPriority":"P1 — Must Play","playPriority":"P5 — Optional"}]}';
+    expect(() => computeAiSyncDiff(current, dupKeys)).toThrow(/Duplicate JSON key/i);
+
+    const dupGameIds = JSON.stringify({
+      games: [
+        { ...blankGame, playPriority: 'P1 — Must Play' },
+        { ...blankGame, playPriority: 'P2 — High' },
+      ],
+    });
+    expect(() => computeAiSyncDiff(current, dupGameIds)).toThrow(/Duplicate game id/i);
+  });
+
+  it('revalidates stale revisions and non-blank fields at applyApprovedFills time', () => {
+    const blankGame = createPlayableBlankGame();
+    const current = createFixture([blankGame], 1);
+    const session = createAiSyncSession(current);
+    const payload = buildAiSyncExportPayload(
+      {
+        ...current,
+        games: [
+          {
+            ...blankGame,
+            playPriority: 'P1 — Must Play',
+            gameplayExperience: 'Story-Driven',
+            category: ['Horror'],
+          },
+        ],
+      },
+      session
+    );
+
+    const report = computeAiSyncDiff(current, JSON.stringify(payload), session);
+
+    // Library revision moved forward before Apply -> throw stale error.
+    expect(() =>
+      applyApprovedFills({ ...current, revision: 2 }, report, new Set(), new Set())
+    ).toThrow(/modified after analysis/i);
+
+    // Simulate field becoming non-empty without revision bump -> apply MUST protect manual value.
+    const modifiedSameRev: GimerraDataFile = {
+      ...current,
+      games: [{ ...blankGame, playPriority: 'P4 — Low' }],
+    };
+    const merged = applyApprovedFills(modifiedSameRev, report, new Set(), new Set());
+    expect(merged.games[0].playPriority).toBe('P4 — Low');
+    expect(merged.games[0].gameplayExperience).toBe('Story-Driven');
+    expect(merged.games[0].category).toEqual(['Horror']);
   });
 });
