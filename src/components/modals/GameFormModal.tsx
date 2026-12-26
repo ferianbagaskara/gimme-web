@@ -327,7 +327,7 @@ export function GameFormModal({
 
   const labelClassName = 'mb-1.5 block text-xs font-semibold text-ink';
   const inputClassName =
-    'h-10 w-full rounded-xl border border-hairline bg-elevated px-3 text-sm text-ink placeholder:text-muted focus:border-coral focus:outline-none disabled:cursor-not-allowed disabled:bg-subtle disabled:text-muted';
+    'h-11 w-full rounded-xl border border-hairline bg-elevated px-3 text-sm text-ink placeholder:text-muted focus:border-coral disabled:cursor-not-allowed disabled:bg-subtle disabled:text-muted lg:h-10';
 
   return (
     <div
@@ -342,10 +342,10 @@ export function GameFormModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="game-form-modal-title"
-        className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-hairline bg-surface sm:rounded-3xl"
+        className="flex max-h-[92vh] w-full max-w-[560px] flex-col overflow-hidden rounded-t-2xl border border-hairline bg-surface sm:rounded-3xl"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-hairline px-5 py-4 sm:px-6">
+        <div className="flex items-center justify-between border-b border-hairline px-5 py-4 sm:p-5">
           <h2 id="game-form-modal-title" className="text-base font-bold text-ink">
             {mode === 'edit' ? t.editGameTitle : t.addGameTitle}
           </h2>
@@ -353,7 +353,7 @@ export function GameFormModal({
             type="button"
             onClick={onClose}
             aria-label={t.cancel}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-subtle hover:text-ink"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-hairline bg-elevated text-muted transition-colors hover:bg-subtle hover:text-ink lg:h-10 lg:w-10"
           >
             <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
@@ -361,7 +361,7 @@ export function GameFormModal({
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-          <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5 sm:px-6">
+          <div className="flex-1 space-y-4 overflow-y-auto p-5">
             {/* Game Name (only required field) */}
             <div>
               <label htmlFor="game-form-name" className={labelClassName}>
@@ -444,7 +444,7 @@ export function GameFormModal({
                 <label htmlFor="game-form-price" className={labelClassName}>
                   {t.boughtPrice}
                 </label>
-                <div className="flex h-10 w-full items-center rounded-xl border border-hairline bg-elevated px-3 focus-within:border-coral">
+                <div className="flex h-11 w-full items-center rounded-xl border border-hairline bg-elevated px-3 focus-within:border-coral lg:h-10">
                   <span
                     aria-hidden="true"
                     className="mr-1.5 shrink-0 select-none text-sm font-medium text-muted"
@@ -462,7 +462,7 @@ export function GameFormModal({
                     onPaste={handlePricePaste}
                     onBlur={handlePriceBlur}
                     placeholder={`0${priceDecimal}00`}
-                    className="h-full w-full min-w-0 bg-transparent text-sm text-ink placeholder:text-muted focus:outline-none tabular-nums-clean"
+                    className="h-full w-full min-w-0 bg-transparent text-sm text-ink placeholder:text-muted focus-visible:outline-none tabular-nums-clean"
                   />
                 </div>
               </div>
@@ -564,7 +564,7 @@ export function GameFormModal({
                             disabled={isSoftware}
                             aria-pressed={selected}
                             onClick={() => toggleCategory(tag)}
-                            className={`rounded-full px-3 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                            className={`min-h-[36px] rounded-full px-3 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[32px] ${
                               selected
                                 ? 'bg-active-pill text-active-ink'
                                 : 'border border-hairline bg-elevated text-ink hover:bg-subtle'
@@ -582,14 +582,14 @@ export function GameFormModal({
           </div>
 
           {/* Footer */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-5 py-4 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-5 py-4 sm:p-5">
             <div>
               {mode === 'edit' && initialGame && onDelete && (
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={handleDeleteClick}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition-colors ${
+                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors lg:min-h-[40px] ${
                       confirmingDelete
                         ? 'bg-tier-d text-ink-fixed'
                         : 'border border-hairline bg-elevated text-ink hover:bg-subtle'
@@ -602,7 +602,7 @@ export function GameFormModal({
                     <button
                       type="button"
                       onClick={() => setConfirmingDelete(false)}
-                      className="rounded-full px-2.5 py-2 text-xs font-medium text-muted transition-colors hover:bg-subtle hover:text-ink"
+                      className="min-h-[44px] rounded-full px-3 text-xs font-medium text-muted transition-colors hover:bg-subtle hover:text-ink lg:min-h-[40px]"
                     >
                       {t.cancel}
                     </button>
@@ -615,13 +615,13 @@ export function GameFormModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-full border border-hairline bg-elevated px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-subtle"
+                className="min-h-[44px] rounded-full border border-hairline bg-elevated px-4 text-xs font-semibold text-ink transition-colors hover:bg-subtle lg:min-h-[40px]"
               >
                 {t.cancel}
               </button>
               <button
                 type="submit"
-                className="rounded-full bg-coral px-5 py-2 text-xs font-semibold text-ink-fixed transition-colors hover:bg-coral-hover"
+                className="min-h-[44px] rounded-full bg-coral px-5 text-xs font-semibold text-ink-fixed transition-colors hover:bg-coral-hover lg:min-h-[40px]"
               >
                 {mode === 'edit' ? t.saveChanges : t.addGameSubmit}
               </button>

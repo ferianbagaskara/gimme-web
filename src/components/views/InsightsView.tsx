@@ -171,11 +171,11 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
   }, [filteredGames, excludeSoftware]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 md:space-y-5">
       {/* Top Bar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h1 className="text-2xl font-bold tracking-tight text-ink">{t.insights}</h1>
+          <h1 className="text-[20px] font-bold leading-snug tracking-tight text-ink">{t.insights}</h1>
           {excludeSoftware && softwareCount > 0 && (
             <span className="text-xs font-medium text-muted tabular-nums-clean">
               {softwareCount} {t.softwareHidden}
@@ -188,7 +188,7 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
           role="switch"
           aria-checked={excludeSoftware}
           onClick={() => setExcludeSoftware((prev) => !prev)}
-          className={`inline-flex w-fit items-center gap-2.5 rounded-full border px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
+          className={`inline-flex min-h-[44px] w-fit cursor-pointer items-center gap-2.5 rounded-full border px-3.5 py-2 text-xs font-medium transition-colors lg:min-h-[40px] ${
             excludeSoftware
               ? 'border-active-pill bg-active-pill text-active-ink'
               : 'border-hairline bg-surface text-muted hover:bg-subtle hover:text-ink'
@@ -228,13 +228,16 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
       ) : (
         <>
           {/* 3 Spend KPIs */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 md:gap-5">
             <div className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-medium text-muted">{t.totalSpent}</p>
                 <Wallet className="h-4 w-4 shrink-0 text-muted" strokeWidth={1.75} />
               </div>
-              <p className="mt-2 truncate text-2xl font-bold tracking-tight text-ink tabular-nums-clean">
+              <p
+                title={formatPrice(metrics.totalSpent, currency, hidePrices)}
+                className="mt-2 truncate text-[30px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean"
+              >
                 {formatPrice(metrics.totalSpent, currency, hidePrices)}
               </p>
               <p className="mt-1 text-xs text-muted tabular-nums-clean">
@@ -244,7 +247,10 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
 
             <div className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
               <p className="text-xs font-medium text-muted">{t.averagePrice}</p>
-              <p className="mt-2 truncate text-2xl font-bold tracking-tight text-ink tabular-nums-clean">
+              <p
+                title={formatPrice(metrics.averagePrice, currency, hidePrices)}
+                className="mt-2 truncate text-[30px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean"
+              >
                 {formatPrice(metrics.averagePrice, currency, hidePrices)}
               </p>
               <p className="mt-1 truncate text-xs text-muted tabular-nums-clean">
@@ -254,7 +260,7 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
 
             <div className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
               <p className="text-xs font-medium text-muted">{t.freeGames}</p>
-              <p className="mt-2 text-2xl font-bold tracking-tight text-ink tabular-nums-clean">
+              <p className="mt-2 text-[30px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean">
                 {metrics.freeCount}
               </p>
               <p className="mt-1 text-xs text-muted tabular-nums-clean">
@@ -264,7 +270,7 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
           </div>
 
           {/* Backlog Health */}
-          <section className="rounded-2xl border border-hairline bg-surface p-6 md:rounded-3xl">
+          <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-semibold text-ink">{t.backlogHealth}</h2>
               <span className="text-xs font-medium text-muted tabular-nums-clean">
@@ -313,9 +319,9 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
           </section>
 
           {/* Spend Breakdown */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:gap-5 lg:grid-cols-2">
             {/* Spend by Status */}
-            <section className="rounded-2xl border border-hairline bg-surface p-6 md:rounded-3xl">
+            <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
               <div className="flex items-center gap-2">
                 <PieChart className="h-4 w-4 text-muted" strokeWidth={1.75} />
                 <h2 className="text-base font-semibold text-ink">{t.spendByStatus}</h2>
@@ -357,7 +363,7 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
             </section>
 
             {/* Spend by Store */}
-            <section className="rounded-2xl border border-hairline bg-surface p-6 md:rounded-3xl">
+            <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
               <div className="flex items-center gap-2">
                 <BarChart3 className="h-4 w-4 text-muted" strokeWidth={1.75} />
                 <h2 className="text-base font-semibold text-ink">{t.spendByStore}</h2>
@@ -395,7 +401,7 @@ export function InsightsView({ games, currency, hidePrices, lang }: InsightsView
           </div>
 
           {/* S & A Rated Taste Profile */}
-          <section className="rounded-2xl border border-hairline bg-surface p-6 md:rounded-3xl">
+          <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <div className="flex items-center gap-2">

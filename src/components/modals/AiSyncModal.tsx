@@ -263,18 +263,20 @@ export function AiSyncModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="ai-sync-modal-title"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
           onClose();
         }
       }}
     >
-      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-2xl border border-hairline bg-surface md:rounded-3xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ai-sync-modal-title"
+        className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-2xl border border-hairline bg-surface md:rounded-3xl"
+      >
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-hairline px-5 py-4 sm:px-6 sm:py-5">
+        <div className="flex items-start justify-between gap-4 border-b border-hairline p-5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <Sparkles className="h-5 w-5 shrink-0 text-ink" strokeWidth={1.75} />
@@ -286,8 +288,8 @@ export function AiSyncModal({
               <button
                 type="button"
                 onClick={() => setStep(1)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:text-sm ${
-                  step === 1 ? 'bg-active-pill text-active-ink' : 'text-muted hover:text-ink'
+                className={`min-h-[38px] rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:text-sm lg:min-h-[34px] ${
+                  step === 1 ? 'bg-active-pill text-active-ink' : 'text-muted-subtle hover:text-ink'
                 }`}
               >
                 {t.step1Export}
@@ -295,8 +297,8 @@ export function AiSyncModal({
               <button
                 type="button"
                 onClick={() => setStep(2)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:text-sm ${
-                  step === 2 ? 'bg-active-pill text-active-ink' : 'text-muted hover:text-ink'
+                className={`min-h-[38px] rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:text-sm lg:min-h-[34px] ${
+                  step === 2 ? 'bg-active-pill text-active-ink' : 'text-muted-subtle hover:text-ink'
                 }`}
               >
                 {t.step2Import}
@@ -308,7 +310,7 @@ export function AiSyncModal({
             type="button"
             aria-label={t.cancel}
             onClick={onClose}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-hairline bg-elevated text-muted transition-colors hover:text-ink"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-hairline bg-elevated text-muted transition-colors hover:bg-subtle hover:text-ink lg:h-10 lg:w-10"
           >
             <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
@@ -317,7 +319,7 @@ export function AiSyncModal({
         {/* Body */}
         {step === 1 ? (
           <>
-            <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5 sm:px-6">
+            <div className="flex-1 space-y-4 overflow-y-auto p-5">
               {/* Summary card */}
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-hairline bg-elevated p-4">
                 <div className="flex items-center gap-3">
@@ -361,12 +363,12 @@ export function AiSyncModal({
             </div>
 
             {/* Step 1 Footer */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-5 py-4 sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline p-5">
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => void handleCopy('prompt')}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-elevated px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-subtle sm:text-sm"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-hairline bg-elevated px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-subtle sm:text-sm lg:min-h-[40px]"
                 >
                   {copiedKind === 'prompt' ? (
                     <>
@@ -383,7 +385,7 @@ export function AiSyncModal({
                 <button
                   type="button"
                   onClick={onDownloadJson}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-elevated px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-subtle sm:text-sm"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-hairline bg-elevated px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-subtle sm:text-sm lg:min-h-[40px]"
                 >
                   <Download className="h-4 w-4" strokeWidth={1.75} />
                   <span>{t.downloadJson}</span>
@@ -394,7 +396,7 @@ export function AiSyncModal({
                 <button
                   type="button"
                   onClick={() => void handleCopy('bundle')}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-coral px-4 py-2 text-xs font-semibold text-ink-fixed transition-colors hover:bg-coral-hover sm:text-sm"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-coral px-4 py-2 text-xs font-semibold text-ink-fixed transition-colors hover:bg-coral-hover sm:text-sm lg:min-h-[40px]"
                 >
                   {copiedKind === 'bundle' ? (
                     <>
@@ -411,7 +413,7 @@ export function AiSyncModal({
                 <button
                   type="button"
                   onClick={() => setStep(2)}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-active-pill px-4 py-2 text-xs font-semibold text-active-ink transition-opacity hover:opacity-90 sm:text-sm"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-active-pill px-4 py-2 text-xs font-semibold text-active-ink transition-opacity hover:opacity-90 sm:text-sm lg:min-h-[40px]"
                 >
                   <span>{t.nextImportReview}</span>
                   <ArrowRight className="h-4 w-4" strokeWidth={1.75} />
@@ -421,7 +423,7 @@ export function AiSyncModal({
           </>
         ) : (
           <>
-            <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5 sm:px-6">
+            <div className="flex-1 space-y-4 overflow-y-auto p-5">
               {/* Paste or Upload */}
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -459,7 +461,7 @@ export function AiSyncModal({
                   }}
                   placeholder={t.pasteJsonPlaceholder}
                   rows={5}
-                  className="w-full resize-y rounded-xl border border-hairline bg-elevated p-3.5 font-mono text-xs leading-relaxed text-ink placeholder:text-muted focus:border-ink focus:outline-none"
+                  className="w-full resize-y rounded-xl border border-hairline bg-elevated p-3.5 font-mono text-xs leading-relaxed text-ink placeholder:text-muted focus:border-ink"
                 />
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -477,7 +479,7 @@ export function AiSyncModal({
                     type="button"
                     disabled={!pastedJson.trim()}
                     onClick={() => analyzeJson(pastedJson)}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-active-pill px-4 py-2 text-xs font-semibold text-active-ink transition-opacity hover:opacity-90 disabled:opacity-40 sm:text-sm"
+                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full bg-active-pill px-4 py-2 text-xs font-semibold text-active-ink transition-opacity hover:opacity-90 disabled:opacity-40 sm:text-sm lg:min-h-[40px]"
                   >
                     <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
                     <span>{t.analyzeJson}</span>
@@ -729,11 +731,11 @@ export function AiSyncModal({
             </div>
 
             {/* Step 2 Footer */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-5 py-4 sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline p-5">
               <button
                 type="button"
                 onClick={() => setStep(1)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-elevated px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-subtle sm:text-sm"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-hairline bg-elevated px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-subtle sm:text-sm lg:min-h-[40px]"
               >
                 <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
                 <span>{t.backToStep1}</span>
@@ -744,7 +746,7 @@ export function AiSyncModal({
                   type="button"
                   disabled={applicableFillCount === 0}
                   onClick={handleApply}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-coral px-5 py-2 text-xs font-semibold text-ink-fixed tabular-nums-clean transition-colors hover:bg-coral-hover disabled:opacity-40 sm:text-sm"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-coral px-5 py-2 text-xs font-semibold text-ink-fixed tabular-nums-clean transition-colors hover:bg-coral-hover disabled:opacity-40 sm:text-sm lg:min-h-[40px]"
                 >
                   <Check className="h-4 w-4" strokeWidth={1.75} />
                   <span>{applyLabel}</span>

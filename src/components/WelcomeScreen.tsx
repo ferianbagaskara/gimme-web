@@ -23,13 +23,13 @@ export function WelcomeScreen({
   const t = getStrings(lang);
 
   return (
-    <div className="mx-auto flex max-w-lg flex-col justify-center py-8 sm:py-16">
-      <section className="rounded-3xl border border-hairline bg-surface p-7 sm:p-9">
+    <div className="mx-auto flex max-w-[560px] flex-col justify-center py-8 sm:py-16">
+      <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
         <div className="mb-6">
           <BrandLogo />
         </div>
 
-        <h1 className="text-2xl font-bold tracking-tight text-ink">
+        <h1 className="text-[20px] font-bold leading-snug tracking-tight text-ink">
           {t.welcomeTitle}
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">
@@ -53,7 +53,7 @@ export function WelcomeScreen({
           <button
             type="button"
             onClick={onOpenFile}
-            className="flex w-full items-center justify-center gap-2 rounded-full bg-coral px-5 py-3 text-sm font-semibold text-ink-fixed transition-colors hover:bg-coral-hover"
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-coral px-5 py-2.5 text-sm font-semibold text-ink-fixed transition-colors hover:bg-coral-hover lg:min-h-[40px]"
           >
             <FolderOpen className="h-4 w-4" strokeWidth={1.75} />
             <span>{t.openFile}</span>
@@ -62,7 +62,7 @@ export function WelcomeScreen({
           <button
             type="button"
             onClick={onCreateFile}
-            className="flex w-full items-center justify-center gap-2 rounded-full border border-hairline bg-elevated px-5 py-3 text-sm font-medium text-ink transition-colors hover:bg-subtle"
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-hairline bg-elevated px-5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-subtle lg:min-h-[40px]"
           >
             <FilePlus2 className="h-4 w-4 text-muted" strokeWidth={1.75} />
             <span>{t.createNewFile}</span>
@@ -71,7 +71,7 @@ export function WelcomeScreen({
           <button
             type="button"
             onClick={onLoadExample}
-            className="flex w-full items-center justify-center gap-2 rounded-full border border-hairline bg-subtle px-5 py-3 text-sm font-medium text-ink transition-colors hover:bg-elevated"
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-hairline bg-subtle px-5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-elevated lg:min-h-[40px]"
           >
             <Database className="h-4 w-4 text-muted" strokeWidth={1.75} />
             <span>{t.loadExample}</span>

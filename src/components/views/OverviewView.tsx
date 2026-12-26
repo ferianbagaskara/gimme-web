@@ -113,11 +113,15 @@ export function OverviewView({
 
   return (
     <div className="space-y-4 md:space-y-5">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-[20px] font-bold leading-snug tracking-tight text-ink">{t.overview}</h1>
+      </div>
+
       {/* KPI Grid */}
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:gap-5 lg:grid-cols-4">
         <div className="flex flex-col justify-between rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
           <div className="text-xs font-medium text-muted">{t.playableLibrary}</div>
-          <div className="mt-2 text-3xl font-bold tracking-tight text-ink tabular-nums-clean">
+          <div className="mt-2 text-[30px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean">
             {stats.playableCount}
           </div>
           <div className="mt-2 min-h-[1rem] text-xs text-muted">
@@ -132,7 +136,7 @@ export function OverviewView({
 
         <div className="flex flex-col justify-between rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
           <div className="text-xs font-medium text-muted">{t.completionRate}</div>
-          <div className="mt-2 text-3xl font-bold tracking-tight text-ink tabular-nums-clean">
+          <div className="mt-2 text-[30px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean">
             {stats.completionRate}%
           </div>
           <div className="mt-3 space-y-1.5">
@@ -158,7 +162,10 @@ export function OverviewView({
 
         <div className="flex flex-col justify-between rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
           <div className="text-xs font-medium text-muted">{t.unplayedBacklog}</div>
-          <div className="mt-2 truncate text-2xl font-bold tracking-tight text-ink tabular-nums-clean xl:text-3xl">
+          <div
+            title={formatPrice(stats.unplayedAmount, currency, hidePrices)}
+            className="mt-2 truncate text-[30px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean"
+          >
             {formatPrice(stats.unplayedAmount, currency, hidePrices)}
           </div>
           <div className="mt-2 text-xs text-muted">
@@ -173,14 +180,14 @@ export function OverviewView({
               <span className="h-2 w-2 shrink-0 rounded-full bg-coral" aria-hidden="true" />
             )}
           </div>
-          <div className="mt-2 text-3xl font-bold tracking-tight text-ink tabular-nums-clean">
+          <div className="mt-2 text-[30px] font-bold leading-[1.15] tracking-tight text-ink tabular-nums-clean">
             {stats.aiFillCount}
           </div>
           <div className="mt-2">
             <button
               type="button"
               onClick={onOpenAiSync}
-              className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-elevated px-3 py-1 text-xs font-semibold text-ink transition-colors hover:bg-subtle"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-hairline bg-elevated px-3.5 text-xs font-semibold text-ink transition-colors hover:bg-subtle lg:min-h-[36px]"
             >
               <span>{t.syncJson}</span>
               <ArrowRight className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
@@ -190,15 +197,15 @@ export function OverviewView({
       </section>
 
       {/* Currently Playing */}
-      <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl md:p-6">
+      <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span
               className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT_COLOR.Playing}`}
               aria-hidden="true"
             />
-            <h2 className="text-base font-bold tracking-tight text-ink">{t.currentlyPlaying}</h2>
-            <span className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-muted tabular-nums-clean">
+            <h2 className="text-base font-semibold tracking-tight text-ink">{t.currentlyPlaying}</h2>
+            <span className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-muted-subtle tabular-nums-clean">
               {stats.playing.length}
             </span>
           </div>
@@ -207,7 +214,7 @@ export function OverviewView({
             <button
               type="button"
               onClick={onOpenLibrary}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-muted transition-colors hover:text-ink"
+              className="inline-flex min-h-[44px] items-center gap-1 text-xs font-semibold text-muted transition-colors hover:text-ink lg:min-h-[32px]"
             >
               <span>{t.viewAllInLibrary}</span>
               <ArrowRight className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
@@ -220,7 +227,7 @@ export function OverviewView({
             {t.currentlyPlayingEmpty}
           </div>
         ) : (
-          <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
             {visiblePlaying.map((game) => {
               const meta = getGameMeta(game);
               return (
@@ -256,7 +263,7 @@ export function OverviewView({
                           backlogStatus: event.target.value as BacklogStatus,
                         })
                       }
-                      className="rounded-xl border border-hairline bg-surface px-2.5 py-1.5 text-xs font-medium text-ink focus:border-ink focus:outline-none"
+                      className="h-11 rounded-xl border border-hairline bg-surface px-2.5 text-xs font-medium text-ink focus:border-ink lg:h-9"
                     >
                       {ALL_BACKLOG_STATUSES.map((status) => (
                         <option key={status} value={status}>
@@ -273,10 +280,10 @@ export function OverviewView({
       </section>
 
       {/* Up Next — Must Play */}
-      <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl md:p-6">
+      <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
         <div className="flex items-center gap-2">
-          <h2 className="text-base font-bold tracking-tight text-ink">{t.upNextMustPlay}</h2>
-          <span className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-muted tabular-nums-clean">
+          <h2 className="text-base font-semibold tracking-tight text-ink">{t.upNextMustPlay}</h2>
+          <span className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-muted-subtle tabular-nums-clean">
             {stats.upNext.length}
           </span>
         </div>
@@ -295,7 +302,7 @@ export function OverviewView({
               return (
                 <div
                   key={game.id}
-                  className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                  className="flex min-h-[56px] flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
                     <PriorityBadge priority={game.playPriority} lang={lang} compact />
@@ -314,13 +321,13 @@ export function OverviewView({
                         {visibleCategories.map((cat) => (
                           <span
                             key={cat}
-                            className="rounded-full bg-subtle px-2 py-0.5 text-[11px] font-medium text-muted"
+                            className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-muted-subtle"
                           >
                             {cat}
                           </span>
                         ))}
                         {extraCategories > 0 && (
-                          <span className="rounded-full bg-subtle px-2 py-0.5 text-[11px] font-medium text-muted tabular-nums-clean">
+                          <span className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-muted-subtle tabular-nums-clean">
                             +{extraCategories}
                           </span>
                         )}
@@ -335,7 +342,7 @@ export function OverviewView({
                     <button
                       type="button"
                       onClick={() => onUpdateGame(game.id, { backlogStatus: 'Playing' })}
-                      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-hairline bg-surface px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-subtle"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-full border border-hairline bg-surface px-3.5 text-xs font-semibold text-ink transition-colors hover:bg-subtle lg:min-h-[36px]"
                     >
                       <Play className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                       <span>{t.startPlaying}</span>
@@ -349,14 +356,14 @@ export function OverviewView({
       </section>
 
       {/* Replay Later Strip */}
-      <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl md:p-6">
+      <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
         <div className="flex items-center gap-2">
           <span
             className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT_COLOR['Replay Later']}`}
             aria-hidden="true"
           />
-          <h2 className="text-base font-bold tracking-tight text-ink">{t.replayLater}</h2>
-          <span className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-muted tabular-nums-clean">
+          <h2 className="text-base font-semibold tracking-tight text-ink">{t.replayLater}</h2>
+          <span className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-muted-subtle tabular-nums-clean">
             {stats.replayLater.length}
           </span>
         </div>
@@ -370,7 +377,7 @@ export function OverviewView({
                 key={game.id}
                 type="button"
                 onClick={() => onSelectGame(game)}
-                className="inline-flex max-w-full items-center gap-2 rounded-full border border-hairline bg-elevated py-1 pl-3.5 pr-1.5 text-sm font-medium text-ink transition-colors hover:bg-subtle"
+                className="inline-flex min-h-[44px] max-w-full items-center gap-2 rounded-full border border-hairline bg-elevated py-1 pl-3.5 pr-1.5 text-sm font-medium text-ink transition-colors hover:bg-subtle lg:min-h-[36px]"
               >
                 <span className="truncate">{game.name}</span>
                 <RatingBadge rating={game.myRating} lang={lang} compact />

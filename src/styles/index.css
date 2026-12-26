@@ -8,6 +8,7 @@
   --border-hairline: #E6E8EC;
   --text-ink: #111111;
   --text-muted: #6B7280;
+  --text-muted-on-subtle: #626B79;
   --bg-active-pill: #1F2937;
   --text-active-ink: #FFFFFF;
 }
@@ -20,6 +21,7 @@
   --border-hairline: #2A303C;
   --text-ink: #F3F4F6;
   --text-muted: #9CA3AF;
+  --text-muted-on-subtle: #9CA3AF;
   --bg-active-pill: #F3F4F6;
   --text-active-ink: #111111;
 }
@@ -35,6 +37,7 @@
   --color-hairline: var(--border-hairline);
   --color-ink: var(--text-ink);
   --color-muted: var(--text-muted);
+  --color-muted-subtle: var(--text-muted-on-subtle);
   --color-active-pill: var(--bg-active-pill);
   --color-active-ink: var(--text-active-ink);
 
@@ -52,11 +55,22 @@
 }
 
 @layer base {
+  html {
+    scroll-padding-bottom: 96px;
+  }
+
   body {
     background-color: var(--color-canvas);
     color: var(--color-ink);
     font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+  }
+
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
   }
 }
 

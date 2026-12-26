@@ -251,30 +251,37 @@ export function LibraryView({
   ]);
 
   const selectClassName =
-    'h-9 w-full rounded-xl border border-hairline bg-elevated px-2.5 text-xs font-medium text-ink focus:border-coral focus:outline-none';
+    'h-11 w-full rounded-xl border border-hairline bg-elevated px-2.5 text-xs font-medium text-ink focus:border-coral lg:h-10';
 
   if (games.length === 0) {
     return (
-      <section className="rounded-3xl border border-hairline bg-surface px-6 py-16 text-center">
-        <p className="text-base font-semibold text-ink">{t.noGamesYet}</p>
-        <div className="mt-5 flex justify-center">
-          <button
-            type="button"
-            onClick={onOpenAddGame}
-            className="inline-flex items-center gap-2 rounded-full bg-coral px-5 py-2.5 text-sm font-semibold text-ink-fixed transition-colors hover:bg-coral-hover"
-          >
-            <Plus className="h-4 w-4" strokeWidth={1.75} />
-            <span>{t.addFirstGame}</span>
-          </button>
-        </div>
-      </section>
+      <div className="space-y-4 md:space-y-5">
+        <h1 className="text-[20px] font-bold leading-snug tracking-tight text-ink">{t.library}</h1>
+        <section className="rounded-2xl border border-hairline bg-surface px-6 py-16 text-center md:rounded-3xl">
+          <p className="text-base font-semibold text-ink">{t.noGamesYet}</p>
+          <div className="mt-5 flex justify-center">
+            <button
+              type="button"
+              onClick={onOpenAddGame}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-coral px-5 py-2.5 text-sm font-semibold text-ink-fixed transition-colors hover:bg-coral-hover lg:min-h-[40px]"
+            >
+              <Plus className="h-4 w-4" strokeWidth={1.75} />
+              <span>{t.addFirstGame}</span>
+            </button>
+          </div>
+        </section>
+      </div>
     );
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 md:space-y-5">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-[20px] font-bold leading-snug tracking-tight text-ink">{t.library}</h1>
+      </div>
+
       {/* Toolbar & Filters */}
-      <section className="rounded-2xl border border-hairline bg-surface p-4 md:rounded-3xl md:p-5">
+      <section className="rounded-2xl border border-hairline bg-surface p-5 md:rounded-3xl">
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
           {/* Search */}
           <div className="relative flex-1">
@@ -288,7 +295,7 @@ export function LibraryView({
               onChange={(event) => setSearchQuery(event.target.value)}
               placeholder={t.searchPlaceholder}
               aria-label={t.searchPlaceholder}
-              className="h-10 w-full rounded-xl border border-hairline bg-elevated pl-9 pr-3 text-sm text-ink placeholder:text-muted focus:border-coral focus:outline-none"
+              className="h-11 w-full rounded-xl border border-hairline bg-elevated pl-9 pr-3 text-sm text-ink placeholder:text-muted focus:border-coral lg:h-10"
             />
           </div>
 
@@ -298,7 +305,7 @@ export function LibraryView({
               type="button"
               onClick={() => setUnanalyzedOnly((prev) => !prev)}
               aria-pressed={unanalyzedOnly}
-              className={`inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors ${
+              className={`inline-flex h-11 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors lg:h-10 ${
                 unanalyzedOnly
                   ? 'bg-active-pill text-active-ink'
                   : 'border border-hairline bg-elevated text-ink hover:bg-subtle'
@@ -312,7 +319,7 @@ export function LibraryView({
               <button
                 type="button"
                 onClick={onOpenAiSync}
-                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-hairline bg-elevated px-3.5 text-xs font-semibold text-ink transition-colors hover:bg-subtle"
+                className="inline-flex h-11 items-center gap-1.5 whitespace-nowrap rounded-full border border-hairline bg-elevated px-3.5 text-xs font-semibold text-ink transition-colors hover:bg-subtle lg:h-10"
               >
                 <Sparkles className="h-3.5 w-3.5 text-coral" strokeWidth={1.75} />
                 <span>{t.syncJson}</span>
@@ -326,7 +333,7 @@ export function LibraryView({
               id="library-sort"
               value={sortBy}
               onChange={(event) => setSortBy(event.target.value as SortOption)}
-              className="h-10 rounded-xl border border-hairline bg-elevated px-3 text-xs font-medium text-ink focus:border-coral focus:outline-none"
+              className="h-11 rounded-xl border border-hairline bg-elevated px-3 text-xs font-medium text-ink focus:border-coral lg:h-10"
             >
               <option value="updated">{t.sortUpdated}</option>
               <option value="name">{t.sortName}</option>
@@ -438,7 +445,7 @@ export function LibraryView({
             <button
               type="button"
               onClick={clearFilters}
-              className="inline-flex items-center gap-1 rounded-full bg-subtle px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:bg-hairline"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-subtle px-3 py-1 text-xs font-medium text-ink transition-colors hover:bg-hairline lg:min-h-[36px]"
             >
               <X className="h-3 w-3" strokeWidth={1.75} />
               <span>{t.clearFilters}</span>
@@ -455,7 +462,7 @@ export function LibraryView({
             <button
               type="button"
               onClick={clearFilters}
-              className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-elevated px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-subtle"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-hairline bg-elevated px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-subtle lg:min-h-[36px]"
             >
               <X className="h-3.5 w-3.5" strokeWidth={1.75} />
               <span>{t.clearFilters}</span>
@@ -513,23 +520,23 @@ export function LibraryView({
                             onSelectGame(game);
                           }
                         }}
-                        className="cursor-pointer transition-colors hover:bg-subtle/60 focus:bg-subtle/60 focus:outline-none"
+                        className="h-[52px] cursor-pointer transition-colors hover:bg-subtle/60 focus-visible:bg-subtle/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink"
                       >
-                        <td className="max-w-[240px] px-5 py-3.5">
+                        <td className="max-w-[240px] px-5 py-3">
                           <span className="block truncate text-sm font-semibold text-ink">
                             {game.name}
                           </span>
                         </td>
-                        <td className="px-3 py-3.5">
+                        <td className="px-3 py-3">
                           <StatusPill status={game.backlogStatus} lang={lang} />
                         </td>
-                        <td className="px-3 py-3.5 text-center">
+                        <td className="px-3 py-3 text-center">
                           <PriorityBadge priority={game.playPriority} lang={lang} compact />
                         </td>
-                        <td className="px-3 py-3.5 text-center">
+                        <td className="px-3 py-3 text-center">
                           <RatingBadge rating={game.myRating} lang={lang} compact />
                         </td>
-                        <td className="max-w-[180px] px-3 py-3.5">
+                        <td className="max-w-[180px] px-3 py-3">
                           {game.gameplayExperience ? (
                             <span className="block truncate text-xs text-ink">
                               {game.gameplayExperience}
@@ -538,7 +545,7 @@ export function LibraryView({
                             <span className="text-xs text-muted">—</span>
                           )}
                         </td>
-                        <td className="px-3 py-3.5">
+                        <td className="px-3 py-3">
                           {game.category.length > 0 ? (
                             <div
                               className="flex flex-wrap items-center gap-1"
@@ -547,13 +554,13 @@ export function LibraryView({
                               {visibleCategories.map((tag) => (
                                 <span
                                   key={tag}
-                                  className="inline-flex items-center whitespace-nowrap rounded-full bg-subtle px-2 py-0.5 text-xs text-muted"
+                                  className="inline-flex items-center whitespace-nowrap rounded-full bg-subtle px-2 py-0.5 text-xs text-muted-subtle"
                                 >
                                   {tag}
                                 </span>
                               ))}
                               {overflowCount > 0 && (
-                                <span className="tabular-nums-clean inline-flex items-center rounded-full bg-subtle px-2 py-0.5 text-xs text-muted">
+                                <span className="tabular-nums-clean inline-flex items-center rounded-full bg-subtle px-2 py-0.5 text-xs text-muted-subtle">
                                   +{overflowCount}
                                 </span>
                               )}
@@ -562,10 +569,10 @@ export function LibraryView({
                             <span className="text-xs text-muted">—</span>
                           )}
                         </td>
-                        <td className="whitespace-nowrap px-3 py-3.5 text-xs text-muted">
+                        <td className="whitespace-nowrap px-3 py-3 text-xs text-muted">
                           {game.gameStore}
                         </td>
-                        <td className="tabular-nums-clean whitespace-nowrap px-5 py-3.5 text-right text-sm font-medium text-ink">
+                        <td className="tabular-nums-clean whitespace-nowrap px-5 py-3 text-right text-sm font-medium text-ink">
                           {formatPrice(game.boughtPrice, currency, hidePrices)}
                         </td>
                       </tr>
@@ -577,13 +584,13 @@ export function LibraryView({
           </section>
 
           {/* Mobile cards */}
-          <div className="space-y-3 md:hidden">
+          <div className="space-y-4 md:hidden">
             {filteredGames.map((game) => (
               <button
                 key={game.id}
                 type="button"
                 onClick={() => onSelectGame(game)}
-                className="block w-full rounded-2xl border border-hairline bg-surface p-4 text-left transition-colors hover:bg-subtle/40 active:bg-subtle/60"
+                className="block min-h-[56px] w-full rounded-2xl border border-hairline bg-surface p-5 text-left transition-colors hover:bg-subtle/40 active:bg-subtle/60"
               >
                 <div className="flex items-start justify-between gap-3">
                   <h3 className="min-w-0 flex-1 text-sm font-semibold leading-snug text-ink">

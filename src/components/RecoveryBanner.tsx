@@ -132,7 +132,7 @@ export function RecoveryBanner({
                 <button
                   type="button"
                   onClick={onDownloadPreserved}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-coral px-3.5 py-1.5 text-xs font-semibold text-ink-fixed transition-colors hover:bg-coral-hover"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-coral px-3.5 py-1.5 text-xs font-semibold text-ink-fixed transition-colors hover:bg-coral-hover lg:min-h-[36px]"
                 >
                   <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
                   <span>{t.downloadRawData}</span>
@@ -140,7 +140,7 @@ export function RecoveryBanner({
                 <button
                   type="button"
                   onClick={() => void handleCopyRaw()}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-elevated px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-subtle"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-hairline bg-elevated px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-subtle lg:min-h-[36px]"
                 >
                   {copiedRaw ? (
                     <Check className="h-3.5 w-3.5 text-muted" strokeWidth={1.75} />
@@ -159,7 +159,7 @@ export function RecoveryBanner({
                     setConfirmDiscard(false);
                     onDiscardPreserved();
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-subtle px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-elevated"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-hairline bg-subtle px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-elevated lg:min-h-[36px]"
                 >
                   <Trash2 className="h-3.5 w-3.5 text-muted" strokeWidth={1.75} />
                   <span>{confirmDiscard ? t.confirmDiscardDraft : t.discardDraft}</span>
@@ -184,7 +184,7 @@ export function RecoveryBanner({
                 <button
                   type="button"
                   onClick={onDownloadMyCopy}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-coral px-3.5 py-1.5 text-xs font-semibold text-ink-fixed transition-colors hover:bg-coral-hover"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-coral px-3.5 py-1.5 text-xs font-semibold text-ink-fixed transition-colors hover:bg-coral-hover lg:min-h-[36px]"
                 >
                   <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
                   <span>{t.downloadMyCopy}</span>
@@ -192,14 +192,14 @@ export function RecoveryBanner({
                 <button
                   type="button"
                   onClick={onConflictKeepMine}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-elevated px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-subtle"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-hairline bg-elevated px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-subtle lg:min-h-[36px]"
                 >
                   <span>{t.keepMineOverwrite}</span>
                 </button>
                 <button
                   type="button"
                   onClick={onConflictReloadDisk}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-subtle px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-elevated"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-hairline bg-subtle px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-elevated lg:min-h-[36px]"
                 >
                   <RefreshCw className="h-3.5 w-3.5 text-muted" strokeWidth={1.75} />
                   <span>{t.reloadFromDisk}</span>
@@ -228,7 +228,7 @@ export function RecoveryBanner({
                 <button
                   type="button"
                   onClick={onRetrySave}
-                  className="rounded-full bg-coral px-3.5 py-1.5 text-xs font-semibold text-ink-fixed transition-colors hover:bg-coral-hover"
+                  className="min-h-[40px] rounded-full bg-coral px-3.5 py-1.5 text-xs font-semibold text-ink-fixed transition-colors hover:bg-coral-hover lg:min-h-[36px]"
                 >
                   {t.reauthorizeSave}
                 </button>
@@ -236,7 +236,7 @@ export function RecoveryBanner({
               <button
                 type="button"
                 onClick={onDownloadMyCopy}
-                className="rounded-full border border-hairline bg-elevated px-3.5 py-1.5 text-xs font-medium text-ink hover:bg-subtle"
+                className="min-h-[40px] rounded-full border border-hairline bg-elevated px-3.5 py-1.5 text-xs font-medium text-ink hover:bg-subtle lg:min-h-[36px]"
               >
                 {t.downloadBackup}
               </button>
@@ -264,7 +264,7 @@ export function RecoveryBanner({
               <button
                 type="button"
                 onClick={() => window.location.reload()}
-                className="rounded-full bg-coral px-3.5 py-1.5 text-xs font-semibold text-ink-fixed transition-colors hover:bg-coral-hover"
+                className="min-h-[40px] rounded-full bg-coral px-3.5 py-1.5 text-xs font-semibold text-ink-fixed transition-colors hover:bg-coral-hover lg:min-h-[36px]"
               >
                 {t.reloadNow}
               </button>
@@ -272,7 +272,7 @@ export function RecoveryBanner({
                 type="button"
                 aria-label={t.dismiss}
                 onClick={onDismissAssetFailure}
-                className="rounded-full p-1 text-muted hover:bg-subtle hover:text-ink"
+                className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-subtle hover:text-ink"
               >
                 <X className="h-4 w-4" strokeWidth={1.75} />
               </button>
@@ -288,7 +288,7 @@ export function RecoveryBanner({
             type="button"
             aria-label={t.dismiss}
             onClick={onDismissInterrupted}
-            className="rounded-full p-1 text-muted hover:bg-elevated hover:text-ink"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted hover:bg-elevated hover:text-ink"
           >
             <X className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
@@ -304,7 +304,7 @@ export function RecoveryBanner({
             type="button"
             aria-label={t.dismiss}
             onClick={onDismissMigration}
-            className="rounded-full p-1 text-muted hover:bg-elevated hover:text-ink"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted hover:bg-elevated hover:text-ink"
           >
             <X className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
@@ -325,7 +325,7 @@ export function RecoveryBanner({
               <button
                 type="button"
                 onClick={onRetrySave}
-                className="rounded-full border border-hairline bg-elevated px-3 py-1 text-xs font-medium text-ink hover:bg-subtle"
+                className="min-h-[40px] rounded-full border border-hairline bg-elevated px-3 text-xs font-medium text-ink hover:bg-subtle lg:min-h-[36px]"
               >
                 {t.retrySave}
               </button>
@@ -334,7 +334,7 @@ export function RecoveryBanner({
               type="button"
               aria-label={t.dismiss}
               onClick={onClearStorageError}
-              className="rounded-full p-1 text-muted hover:bg-subtle hover:text-ink"
+              className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-subtle hover:text-ink"
             >
               <X className="h-4 w-4" strokeWidth={1.75} />
             </button>
