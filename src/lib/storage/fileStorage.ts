@@ -176,13 +176,21 @@ const VALID_RATINGS: ReadonlySet<string> = new Set<MyRating>([
 
 const VALID_PRIORITIES: ReadonlySet<string> = new Set<PlayPriority>([
   '',
-  'S — Must Play',
-  'A — Highly Interested',
-  'B — Worth Playing',
-  'C — Low Priority',
-  'D — Optional',
+  'P1 — Must Play',
+  'P2 — High',
+  'P3 — Medium',
+  'P4 — Low',
+  'P5 — Optional',
   'N/A — Software',
 ]);
+
+const LEGACY_PRIORITY_MAP: Readonly<Record<string, PlayPriority>> = {
+  'S — Must Play': 'P1 — Must Play',
+  'A — Highly Interested': 'P2 — High',
+  'B — Worth Playing': 'P3 — Medium',
+  'C — Low Priority': 'P4 — Low',
+  'D — Optional': 'P5 — Optional',
+};
 
 const JSON_PICKER_TYPES: FsaPickerType[] = [
   {
@@ -276,6 +284,9 @@ function normalizePriority(raw: unknown): { value: PlayPriority; migrated: boole
   const normalized = normalizeEmDashEnum(raw);
   if (VALID_PRIORITIES.has(normalized)) {
     return { value: normalized as PlayPriority, migrated: true };
+  }
+  if (Object.prototype.hasOwnProperty.call(LEGACY_PRIORITY_MAP, normalized)) {
+    return { value: LEGACY_PRIORITY_MAP[normalized], migrated: false };
   }
   return { value: '', migrated: false };
 }
@@ -1111,7 +1122,7 @@ export function createExampleDataFile(): GimerraDataFile {
         backlogStatus: 'Playing',
         myRating: 'S — Best',
         boughtPrice: 699999.0,
-        playPriority: 'S — Must Play',
+        playPriority: 'P1 — Must Play',
         gameplayExperience: 'Epic Adventure',
         category: ['RPG', 'Narrative'],
         gameStore: 'Steam',
@@ -1124,7 +1135,7 @@ export function createExampleDataFile(): GimerraDataFile {
         backlogStatus: 'Playing',
         myRating: 'A — Great',
         boughtPrice: 115999.0,
-        playPriority: 'A — Highly Interested',
+        playPriority: 'P2 — High',
         gameplayExperience: 'Relaxing & Cozy',
         category: ['Co-op', 'Sim'],
         gameStore: 'Nintendo Store',

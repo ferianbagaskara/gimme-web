@@ -41,7 +41,7 @@ function createPopulatedGame(overrides: Partial<GameEntry> = {}): GameEntry {
     backlogStatus: 'Playing',
     myRating: 'S — Best',
     boughtPrice: 699999,
-    playPriority: 'S — Must Play',
+    playPriority: 'P1 — Must Play',
     gameplayExperience: 'Epic Adventure',
     category: ['RPG', 'Story-Driven'],
     gameStore: 'Steam',
@@ -91,7 +91,7 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
     const partialGame = createPopulatedGame({
       id: 'gm_partial',
       name: 'Partial Game',
-      playPriority: 'A — Highly Interested',
+      playPriority: 'P2 — High',
       gameplayExperience: '',
       category: ['Action'],
     });
@@ -102,19 +102,19 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
       games: [
         {
           ...blankGame,
-          playPriority: 'A — Highly Interested',
+          playPriority: 'P2 — High',
           gameplayExperience: 'Story-Driven',
           category: ['Horror', 'Story-Driven'],
         },
         {
           ...partialGame,
-          playPriority: 'D — Optional',
+          playPriority: 'P5 — Optional',
           gameplayExperience: 'Story-Driven',
           category: ['RPG'],
         },
         {
           ...fullGame,
-          playPriority: 'C — Low Priority',
+          playPriority: 'P4 — Low',
           gameplayExperience: 'Relaxing & Cozy',
           category: ['Horror'],
         },
@@ -130,7 +130,7 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
       {
         gameId: 'gm_blank',
         gameName: 'Alan Wake 2',
-        playPriority: 'A — Highly Interested',
+        playPriority: 'P2 — High',
         gameplayExperience: 'Story-Driven',
         category: ['Horror', 'Story-Driven'],
       },
@@ -143,18 +143,18 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
 
     const merged = applyApprovedFills(current, report, new Set(), new Set());
     expect(merged.games[0]).toMatchObject({
-      playPriority: 'A — Highly Interested',
+      playPriority: 'P2 — High',
       gameplayExperience: 'Story-Driven',
       category: ['Horror', 'Story-Driven'],
       boughtPrice: 569000,
     });
     expect(merged.games[1]).toMatchObject({
-      playPriority: 'A — Highly Interested',
+      playPriority: 'P2 — High',
       gameplayExperience: 'Story-Driven',
       category: ['Action'],
     });
     expect(merged.games[2]).toMatchObject({
-      playPriority: 'S — Must Play',
+      playPriority: 'P1 — Must Play',
       gameplayExperience: 'Epic Adventure',
       category: ['RPG', 'Story-Driven'],
     });
@@ -174,7 +174,7 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
           myRating: 'S — Best',
           boughtPrice: 0,
           gameStore: 'Steam',
-          playPriority: 'S — Must Play',
+          playPriority: 'P1 — Must Play',
         },
         {
           id: 'gm_invented',
@@ -182,7 +182,7 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
           backlogStatus: 'Not Started',
           myRating: 'N/A — Not Started',
           boughtPrice: 100000,
-          playPriority: 'S — Must Play',
+          playPriority: 'P1 — Must Play',
           gameplayExperience: 'Epic Adventure',
           category: ['RPG'],
           gameStore: 'Steam',
@@ -255,7 +255,7 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
       myRating: 'N/A — Not Started',
       boughtPrice: 250000,
       gameStore: 'EGS',
-      playPriority: 'S — Must Play',
+      playPriority: 'P1 — Must Play',
     });
     expect(merged.games[1]).toEqual(gameB);
   });
@@ -268,7 +268,7 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
       games: [
         {
           ...software,
-          playPriority: 'A — Highly Interested',
+          playPriority: 'P2 — High',
           gameplayExperience: 'Relaxing & Cozy',
           category: ['Sim'],
         },
@@ -296,7 +296,7 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
           games: [
             {
               ...blankGame,
-              playPriority: 'S — Must Play',
+              playPriority: 'P1 — Must Play',
               gameplayExperience: 'Story-Driven',
               category: ['Horror'],
             },
@@ -314,7 +314,7 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
       {
         gameId: 'gm_blank',
         gameName: 'Alan Wake 2',
-        playPriority: 'S — Must Play',
+        playPriority: 'P1 — Must Play',
         gameplayExperience: 'Story-Driven',
         category: ['Horror'],
       },
@@ -329,7 +329,7 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
       games: [
         {
           ...blankGame,
-          playPriority: 'B — Worth Playing',
+          playPriority: 'P3 — Medium',
           gameplayExperience: 'Psychological Thriller',
           category: ['Horror', 'Survival'],
         },
@@ -342,7 +342,7 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
 
     const mergedWithoutApproval = applyApprovedFills(current, report, new Set(), new Set());
     expect(mergedWithoutApproval.games[0]).toMatchObject({
-      playPriority: 'B — Worth Playing',
+      playPriority: 'P3 — Medium',
       gameplayExperience: '',
       category: ['Horror'],
     });
@@ -356,11 +356,29 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
       new Set(['Survival'])
     );
     expect(mergedWithApproval.games[0]).toMatchObject({
-      playPriority: 'B — Worth Playing',
+      playPriority: 'P3 — Medium',
       gameplayExperience: 'Psychological Thriller',
       category: ['Horror', 'Survival'],
     });
     expect(mergedWithApproval.vocabularies.experiences).toContain('Psychological Thriller');
     expect(mergedWithApproval.vocabularies.categories).toContain('Survival');
+  });
+
+  it('ignores legacy S/A/B/C/D playPriority values during AI Sync', () => {
+    const blankGame = createPlayableBlankGame();
+    const current = createFixture([blankGame]);
+
+    const incoming = JSON.stringify({
+      games: [
+        {
+          ...blankGame,
+          playPriority: 'S — Must Play',
+        },
+      ],
+    });
+
+    const report = computeAiSyncDiff(current, incoming);
+    expect(report.fills).toEqual([]);
+    expect(report.blocked).toEqual([]);
   });
 });

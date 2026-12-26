@@ -10,7 +10,7 @@ export function buildLlmSyncPrompt(data: GimerraDataFile, includeJson = false): 
     'TASK:',
     '1. Study my rated games (myRating) to understand my personal gaming taste.',
     '2. For every game where backlogStatus is NOT "N/A — Software", fill ONLY blank fields:',
-    '   - playPriority (only if "") -> allowed: "S — Must Play", "A — Highly Interested", "B — Worth Playing", "C — Low Priority", "D — Optional"',
+    '   - playPriority (only if "") -> allowed: "P1 — Must Play", "P2 — High", "P3 — Medium", "P4 — Low", "P5 — Optional"',
     '   - gameplayExperience (only if "") -> single value, prefer: ' + experiences,
     '   - category (only if []) -> 1 to 3 tags, prefer: ' + categories,
     '',

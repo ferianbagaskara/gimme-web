@@ -10,8 +10,8 @@ const VALID_RATING = new Set([
   'D — Trash', 'N/A — Software', 'N/A — Not Started',
 ]);
 const VALID_PRIORITY = new Set([
-  '', 'S — Must Play', 'A — Highly Interested', 'B — Worth Playing',
-  'C — Low Priority', 'D — Optional', 'N/A — Software',
+  '', 'P1 — Must Play', 'P2 — High', 'P3 — Medium',
+  'P4 — Low', 'P5 — Optional', 'N/A — Software',
 ]);
 
 const target = process.argv[2] || 'example-gimerra-data.json';

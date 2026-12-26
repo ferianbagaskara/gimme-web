@@ -45,11 +45,11 @@ const BACKLOG_STATUSES: BacklogStatus[] = [
 
 const PLAY_PRIORITIES: PlayPriority[] = [
   '',
-  'S — Must Play',
-  'A — Highly Interested',
-  'B — Worth Playing',
-  'C — Low Priority',
-  'D — Optional',
+  'P1 — Must Play',
+  'P2 — High',
+  'P3 — Medium',
+  'P4 — Low',
+  'P5 — Optional',
   'N/A — Software',
 ];
 
@@ -64,11 +64,11 @@ const MY_RATINGS: MyRating[] = [
 ];
 
 const PRIORITY_RANK: Record<PlayPriority, number> = {
-  'S — Must Play': 0,
-  'A — Highly Interested': 1,
-  'B — Worth Playing': 2,
-  'C — Low Priority': 3,
-  'D — Optional': 4,
+  'P1 — Must Play': 0,
+  'P2 — High': 1,
+  'P3 — Medium': 2,
+  'P4 — Low': 3,
+  'P5 — Optional': 4,
   '': 5,
   'N/A — Software': 6,
 };

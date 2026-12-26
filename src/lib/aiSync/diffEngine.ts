@@ -1,11 +1,11 @@
 import type { GameEntry, GimerraDataFile, PlayPriority } from '../../types/game';
 
 const VALID_PRIORITIES = new Set<PlayPriority>([
-  'S — Must Play',
-  'A — Highly Interested',
-  'B — Worth Playing',
-  'C — Low Priority',
-  'D — Optional',
+  'P1 — Must Play',
+  'P2 — High',
+  'P3 — Medium',
+  'P4 — Low',
+  'P5 — Optional',
 ]);
 
 export interface BlockedMutation {

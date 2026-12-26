@@ -81,7 +81,7 @@ export function OverviewView({
       } else if (game.backlogStatus === 'Not Started') {
         unplayedCount += 1;
         unplayedAmount += game.boughtPrice;
-        if (game.playPriority === 'S — Must Play') {
+        if (game.playPriority === 'P1 — Must Play') {
           upNext.push(game);
         }
       } else if (game.backlogStatus === 'Playing') {

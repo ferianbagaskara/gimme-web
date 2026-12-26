@@ -85,7 +85,7 @@ function makeSampleData(name = 'Hollow Knight', price = 165999): GimerraDataFile
         backlogStatus: 'Playing',
         myRating: 'S — Best',
         boughtPrice: price,
-        playPriority: 'S — Must Play',
+        playPriority: 'P1 — Must Play',
         gameplayExperience: 'Challenging',
         category: ['Metroidvania'],
         gameStore: 'Steam',
@@ -387,7 +387,7 @@ describe('corrupted documents & legacy schema migration', () => {
     expect(parsed.data.games[0].id).toBe('gm_migrated_1');
     expect(parsed.data.games[0].boughtPrice).toBe(199000);
     expect(parsed.data.games[0].myRating).toBe('S — Best');
-    expect(parsed.data.games[0].playPriority).toBe('S — Must Play');
+    expect(parsed.data.games[0].playPriority).toBe('P1 — Must Play');
     expect(parsed.data.games[0].category).toEqual(['Roguelike']);
 
     // N/A — Software auto-sync invariant still enforced after migration.
@@ -396,6 +396,45 @@ describe('corrupted documents & legacy schema migration', () => {
     expect(parsed.data.games[1].playPriority).toBe('N/A — Software');
     expect(parsed.data.games[1].gameplayExperience).toBe('');
     expect(parsed.data.games[1].category).toEqual([]);
+  });
+
+  it('silently maps legacy S/A/B/C/D playPriority values in schemaVersion 1 files to P1–P5', () => {
+    const legacyV1 = JSON.stringify({
+      schemaVersion: 1,
+      exportedAt: '2026-12-24T09:00:00Z',
+      settings: { currency: 'IDR' },
+      vocabularies: { stores: ['N/A', 'Steam'], experiences: [], categories: [] },
+      games: [
+        ['gm_1', 'Game 1', 'S — Must Play'],
+        ['gm_2', 'Game 2', 'A — Highly Interested'],
+        ['gm_3', 'Game 3', 'B — Worth Playing'],
+        ['gm_4', 'Game 4', 'C — Low Priority'],
+        ['gm_5', 'Game 5', 'D — Optional'],
+      ].map(([id, name, playPriority]) => ({
+        id,
+        name,
+        backlogStatus: 'Not Started',
+        myRating: 'N/A — Not Started',
+        boughtPrice: 0,
+        playPriority,
+        gameplayExperience: '',
+        category: [],
+        gameStore: 'Steam',
+        addedAt: '2026-12-01',
+        updatedAt: '2026-12-01',
+      })),
+    });
+
+    const parsed = parseAndMigrateGimerraDocument(legacyV1);
+    expect(parsed.migratedFrom).toBeNull();
+    expect(parsed.warnings).toEqual([]);
+    expect(parsed.data.games.map((g) => g.playPriority)).toEqual([
+      'P1 — Must Play',
+      'P2 — High',
+      'P3 — Medium',
+      'P4 — Low',
+      'P5 — Optional',
+    ]);
   });
 
   it('rejects v1 document with invalid entry missing id', () => {

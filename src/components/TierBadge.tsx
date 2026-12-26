@@ -11,25 +11,13 @@ export const STATUS_DOT_COLOR: Record<BacklogStatus, string> = {
   'N/A — Software': 'bg-muted',
 };
 
-function priorityClass(priority: PlayPriority): string {
-  switch (priority) {
-    case 'S — Must Play':
-      return 'bg-tier-s text-ink-fixed';
-    case 'A — Highly Interested':
-      return 'bg-tier-a text-ink-fixed';
-    case 'B — Worth Playing':
-      return 'bg-tier-b text-ink-fixed';
-    case 'C — Low Priority':
-      return 'bg-tier-c text-ink-fixed';
-    case 'D — Optional':
-      return 'bg-tier-d text-ink-fixed';
-    case 'N/A — Software':
-      return 'bg-subtle text-muted';
-    case '':
-    default:
-      return 'border border-dashed border-hairline bg-transparent text-muted';
-  }
-}
+const PRIORITY_DOT_COLOR: Record<Exclude<PlayPriority, '' | 'N/A — Software'>, string> = {
+  'P1 — Must Play': 'bg-coral',
+  'P2 — High': 'bg-tier-a',
+  'P3 — Medium': 'bg-tier-b',
+  'P4 — Low': 'bg-tier-c',
+  'P5 — Optional': 'bg-muted',
+};
 
 function ratingClass(rating: MyRating): string {
   switch (rating) {
@@ -50,14 +38,6 @@ function ratingClass(rating: MyRating): string {
   }
 }
 
-function shortPriorityText(priority: PlayPriority, lang: Language): string {
-  if (priority === '') return '—';
-  if (priority === 'N/A — Software') return 'N/A';
-  const letter = priority.charAt(0);
-  if (['S', 'A', 'B', 'C', 'D'].includes(letter)) return letter;
-  return getPlayPriorityLabel(priority, lang);
-}
-
 function shortRatingText(rating: MyRating, lang: Language): string {
   if (rating === 'N/A — Software' || rating === 'N/A — Not Started') return 'N/A';
   const letter = rating.charAt(0);
@@ -73,16 +53,46 @@ export interface PriorityBadgeProps {
 
 export function PriorityBadge({ priority, lang, compact = false }: PriorityBadgeProps) {
   const fullLabel = getPlayPriorityLabel(priority, lang);
-  const text = compact ? shortPriorityText(priority, lang) : fullLabel;
+
+  if (priority === '') {
+    return (
+      <span
+        title={fullLabel}
+        className={`inline-flex items-center whitespace-nowrap rounded-full border border-dashed border-hairline bg-transparent text-xs font-semibold text-muted ${
+          compact ? 'h-6 min-w-6 justify-center px-2' : 'px-2.5 py-0.5'
+        }`}
+      >
+        {compact ? '—' : fullLabel}
+      </span>
+    );
+  }
+
+  if (priority === 'N/A — Software') {
+    return (
+      <span
+        title={fullLabel}
+        className={`inline-flex items-center whitespace-nowrap rounded-full bg-subtle text-xs font-semibold text-muted ${
+          compact ? 'h-6 min-w-6 justify-center px-2' : 'px-2.5 py-0.5'
+        }`}
+      >
+        {compact ? 'N/A' : fullLabel}
+      </span>
+    );
+  }
+
+  const dotClass = PRIORITY_DOT_COLOR[priority];
+  const prefix = priority.slice(0, 2);
 
   return (
     <span
       title={fullLabel}
-      className={`inline-flex items-center whitespace-nowrap rounded-full text-xs font-semibold ${
-        compact ? 'h-6 min-w-6 justify-center px-2' : 'px-2.5 py-0.5'
-      } ${priorityClass(priority)}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-hairline bg-elevated text-xs text-ink ${
+        compact ? 'h-6 px-2.5' : 'px-2.5 py-0.5'
+      }`}
     >
-      {text}
+      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
+      <span className="font-semibold tabular-nums-clean">{prefix}</span>
+      {!compact && <span className="font-medium">{fullLabel.slice(2)}</span>}
     </span>
   );
 }
