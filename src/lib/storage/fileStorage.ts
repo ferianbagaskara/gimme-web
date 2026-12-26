@@ -1,5 +1,9 @@
 import { createEmptyDataFile, generateDatasetId, normalizeSoftwareEntry } from '../defaults';
-import { assertJsonSizeWithinLimit, parseJsonStrictNoDuplicateKeys } from './jsonSafety';
+import {
+  assertJsonSizeWithinLimit,
+  parseJsonStrictNoDuplicateKeys,
+  readFileTextStrictUtf8,
+} from './jsonSafety';
 import type {
   BacklogStatus,
   CurrencyCode,
@@ -36,7 +40,7 @@ export interface FsaWritableFileStream {
 export interface FsaFileHandle {
   readonly name: string;
   getFile: () => Promise<File>;
-  createWritable: () => Promise<FsaWritableFileStream>;
+  createWritable: (options?: { keepExistingData?: boolean }) => Promise<FsaWritableFileStream>;
   queryPermission?: (descriptor?: { mode?: FsaPermissionMode }) => Promise<FsaPermissionState>;
   requestPermission?: (descriptor?: { mode?: FsaPermissionMode }) => Promise<FsaPermissionState>;
 }
@@ -106,6 +110,7 @@ export type LoadWorkingCopyResult =
 
 export interface WriteToFileOptions {
   expectedSnapshot?: DiskSnapshot | null;
+  requireEmptyBaseline?: boolean;
   forceOverwrite?: boolean;
   requestPermission?: boolean;
 }
@@ -260,72 +265,112 @@ function normalizeEmDashEnum(raw: string): string {
     .replace(/\s+/g, ' ');
 }
 
-function normalizeBacklogStatus(raw: unknown): { value: BacklogStatus; migrated: boolean } {
-  if (typeof raw !== 'string') return { value: 'Not Started', migrated: false };
+const MAX_GAMES_COUNT = 50_000;
+const MAX_FIELD_TAG_LENGTH = 80;
+
+function normalizeBacklogStatus(
+  raw: unknown,
+  gameLabel: string
+): { value: BacklogStatus; migrated: boolean } {
+  if (typeof raw !== 'string') {
+    throw new Error(`Invalid backlogStatus for "${gameLabel}": expected a string.`);
+  }
   if (VALID_BACKLOG_STATUSES.has(raw)) return { value: raw as BacklogStatus, migrated: false };
   const normalized = normalizeEmDashEnum(raw);
   if (VALID_BACKLOG_STATUSES.has(normalized)) {
     return { value: normalized as BacklogStatus, migrated: true };
   }
-  return { value: 'Not Started', migrated: false };
+  throw new Error(`Invalid backlogStatus "${raw}" for "${gameLabel}".`);
 }
 
-function normalizeRating(raw: unknown): { value: MyRating; migrated: boolean } {
-  if (typeof raw !== 'string') return { value: 'N/A — Not Started', migrated: false };
+function normalizeRating(
+  raw: unknown,
+  gameLabel: string
+): { value: MyRating; migrated: boolean } {
+  if (typeof raw !== 'string') {
+    throw new Error(`Invalid myRating for "${gameLabel}": expected a string.`);
+  }
   if (VALID_RATINGS.has(raw)) return { value: raw as MyRating, migrated: false };
   const normalized = normalizeEmDashEnum(raw);
   if (VALID_RATINGS.has(normalized)) {
     return { value: normalized as MyRating, migrated: true };
   }
-  return { value: 'N/A — Not Started', migrated: false };
+  throw new Error(`Invalid myRating "${raw}" for "${gameLabel}".`);
 }
 
-function normalizePriority(raw: unknown): { value: PlayPriority; migrated: boolean } {
-  if (typeof raw !== 'string') return { value: '', migrated: false };
+function normalizePriority(
+  raw: unknown,
+  gameLabel: string
+): { value: PlayPriority; migrated: boolean } {
+  if (typeof raw !== 'string') {
+    throw new Error(`Invalid playPriority for "${gameLabel}": expected a string.`);
+  }
   if (VALID_PRIORITIES.has(raw)) return { value: raw as PlayPriority, migrated: false };
   const normalized = normalizeEmDashEnum(raw);
   if (VALID_PRIORITIES.has(normalized)) {
     return { value: normalized as PlayPriority, migrated: true };
   }
   if (Object.prototype.hasOwnProperty.call(LEGACY_PRIORITY_MAP, normalized)) {
-    return { value: LEGACY_PRIORITY_MAP[normalized], migrated: false };
+    return { value: LEGACY_PRIORITY_MAP[normalized], migrated: true };
   }
-  return { value: '', migrated: false };
+  throw new Error(`Invalid playPriority "${raw}" for "${gameLabel}".`);
 }
 
-function normalizeBoughtPrice(raw: unknown): { value: number; migrated: boolean } {
+function normalizeBoughtPrice(
+  raw: unknown,
+  gameLabel: string,
+  isLegacy: boolean
+): { value: number; migrated: boolean } {
   if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) {
     return { value: raw, migrated: false };
   }
-  if (typeof raw === 'string' && raw.trim().length > 0) {
+  if (isLegacy && typeof raw === 'string' && raw.trim().length > 0) {
     const parsed = Number(raw.trim());
     if (Number.isFinite(parsed) && parsed >= 0) {
       return { value: parsed, migrated: true };
     }
   }
-  return { value: 0, migrated: false };
+  throw new Error(`Invalid boughtPrice for "${gameLabel}": expected a non-negative finite number.`);
 }
 
-function normalizeCategory(raw: unknown): { value: string[]; migrated: boolean } {
-  if (isStringArray(raw)) {
-    return { value: raw, migrated: false };
-  }
+function normalizeCategory(
+  raw: unknown,
+  gameLabel: string,
+  isLegacy: boolean
+): { value: string[]; migrated: boolean } {
   if (Array.isArray(raw)) {
-    const filtered = raw
-      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-      .map((item) => item.trim());
-    return { value: filtered, migrated: true };
+    for (const item of raw) {
+      if (typeof item !== 'string') {
+        throw new Error(`Invalid category entry for "${gameLabel}": expected strings.`);
+      }
+      const trimmed = item.trim();
+      if (trimmed.length === 0 || trimmed.length > MAX_FIELD_TAG_LENGTH) {
+        throw new Error(
+          `Invalid category tag "${item}" for "${gameLabel}": must be 1–${MAX_FIELD_TAG_LENGTH} chars.`
+        );
+      }
+    }
+    return { value: raw as string[], migrated: false };
   }
-  if (typeof raw === 'string' && raw.trim().length > 0) {
-    return { value: [raw.trim()], migrated: true };
+  if (isLegacy && typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) {
+      return { value: [], migrated: true };
+    }
+    if (trimmed.length > MAX_FIELD_TAG_LENGTH) {
+      throw new Error(
+        `Invalid category tag "${raw}" for "${gameLabel}": exceeds ${MAX_FIELD_TAG_LENGTH} chars.`
+      );
+    }
+    return { value: [trimmed], migrated: true };
   }
-  return { value: [], migrated: false };
+  throw new Error(`Invalid category for "${gameLabel}": expected an array of strings.`);
 }
 
 function validateGameEntry(
   raw: unknown,
   index: number,
-  options: { allowMissingId: boolean; warnings: string[] }
+  options: { allowMissingId: boolean; isLegacy: boolean; warnings: string[] }
 ): { entry: GameEntry; migrated: boolean } {
   if (!isRecord(raw)) {
     throw new Error(`Invalid game entry at index ${index}.`);
@@ -348,49 +393,76 @@ function validateGameEntry(
     throw new Error(`Game entry at index ${index} is missing required "id".`);
   }
 
-  const backlogRes = normalizeBacklogStatus(raw.backlogStatus);
+  const backlogRes = normalizeBacklogStatus(raw.backlogStatus, rawName);
   if (backlogRes.migrated) {
     migrated = true;
     options.warnings.push(`Normalized backlogStatus for "${rawName}".`);
   }
 
-  const ratingRes = normalizeRating(raw.myRating);
+  const ratingRes = normalizeRating(raw.myRating, rawName);
   if (ratingRes.migrated) {
     migrated = true;
     options.warnings.push(`Normalized myRating for "${rawName}".`);
   }
 
-  const priceRes = normalizeBoughtPrice(raw.boughtPrice);
+  const priceRes = normalizeBoughtPrice(raw.boughtPrice, rawName, options.isLegacy);
   if (priceRes.migrated) {
     migrated = true;
     options.warnings.push(`Converted string boughtPrice for "${rawName}".`);
   }
 
-  const priorityRes = normalizePriority(raw.playPriority);
+  const priorityRes = normalizePriority(raw.playPriority, rawName);
   if (priorityRes.migrated) {
     migrated = true;
-    options.warnings.push(`Normalized playPriority for "${rawName}".`);
+    options.warnings.push(`Normalized/migrated playPriority for "${rawName}".`);
   }
 
-  const categoryRes = normalizeCategory(raw.category);
+  const categoryRes = normalizeCategory(raw.category, rawName, options.isLegacy);
   if (categoryRes.migrated) {
     migrated = true;
     options.warnings.push(`Normalized category list for "${rawName}".`);
   }
 
-  const gameplayExperience =
-    typeof raw.gameplayExperience === 'string' ? raw.gameplayExperience : '';
+  let gameplayExperience: string;
+  if (typeof raw.gameplayExperience === 'string') {
+    gameplayExperience = raw.gameplayExperience;
+  } else if (options.isLegacy && raw.gameplayExperience === undefined) {
+    gameplayExperience = '';
+    migrated = true;
+  } else {
+    throw new Error(`Invalid gameplayExperience for "${rawName}": expected a string.`);
+  }
 
-  const gameStore =
-    typeof raw.gameStore === 'string' && raw.gameStore.trim().length > 0
-      ? raw.gameStore
-      : 'N/A';
+  let gameStore: string;
+  if (typeof raw.gameStore === 'string' && raw.gameStore.trim().length > 0) {
+    gameStore = raw.gameStore;
+  } else if (options.isLegacy && (raw.gameStore === undefined || raw.gameStore === '')) {
+    gameStore = 'N/A';
+    migrated = true;
+  } else {
+    throw new Error(`Invalid gameStore for "${rawName}": expected a non-empty string.`);
+  }
 
   const fallbackDate = todayIsoDate();
-  const addedAt =
-    typeof raw.addedAt === 'string' && raw.addedAt.length > 0 ? raw.addedAt : fallbackDate;
-  const updatedAt =
-    typeof raw.updatedAt === 'string' && raw.updatedAt.length > 0 ? raw.updatedAt : fallbackDate;
+  let addedAt: string;
+  if (typeof raw.addedAt === 'string' && raw.addedAt.trim().length > 0) {
+    addedAt = raw.addedAt;
+  } else if (options.isLegacy && raw.addedAt === undefined) {
+    addedAt = fallbackDate;
+    migrated = true;
+  } else {
+    throw new Error(`Invalid addedAt for "${rawName}": expected a non-empty string.`);
+  }
+
+  let updatedAt: string;
+  if (typeof raw.updatedAt === 'string' && raw.updatedAt.trim().length > 0) {
+    updatedAt = raw.updatedAt;
+  } else if (options.isLegacy && raw.updatedAt === undefined) {
+    updatedAt = fallbackDate;
+    migrated = true;
+  } else {
+    throw new Error(`Invalid updatedAt for "${rawName}": expected a non-empty string.`);
+  }
 
   const entry = normalizeSoftwareEntry({
     id,
@@ -530,12 +602,33 @@ export function parseAndMigrateGimerraDocument(rawText: string): ParsedMigration
     );
   }
 
-  if (!isLegacy && !isRecord(parsed.vocabularies)) {
+  if (parsed.games.length > MAX_GAMES_COUNT) {
     throw new IncompatibleDocumentError(
       'invalid_schema',
-      'Invalid JSON structure: missing "vocabularies" object.',
+      `Invalid JSON structure: "games" exceeds the safety limit of ${MAX_GAMES_COUNT} entries.`,
       rawText
     );
+  }
+
+  if (!isLegacy) {
+    if (!isRecord(parsed.vocabularies)) {
+      throw new IncompatibleDocumentError(
+        'invalid_schema',
+        'Invalid JSON structure: missing "vocabularies" object.',
+        rawText
+      );
+    }
+    if (
+      !isStringArray(parsed.vocabularies.stores) ||
+      !isStringArray(parsed.vocabularies.experiences) ||
+      !isStringArray(parsed.vocabularies.categories)
+    ) {
+      throw new IncompatibleDocumentError(
+        'invalid_schema',
+        'Invalid JSON structure: "vocabularies.stores", "experiences", and "categories" must be string arrays.',
+        rawText
+      );
+    }
   }
 
   let datasetId: string;
@@ -581,6 +674,7 @@ export function parseAndMigrateGimerraDocument(rawText: string): ParsedMigration
     try {
       const { entry, migrated } = validateGameEntry(parsed.games[idx], idx, {
         allowMissingId: isLegacy,
+        isLegacy,
         warnings,
       });
       if (seenIds.has(entry.id)) {
@@ -599,11 +693,31 @@ export function parseAndMigrateGimerraDocument(rawText: string): ParsedMigration
   }
 
   let currency: CurrencyCode = 'IDR';
-  if (isRecord(parsed.settings) && typeof parsed.settings.currency === 'string') {
-    if (VALID_CURRENCIES.has(parsed.settings.currency)) {
-      currency = parsed.settings.currency as CurrencyCode;
-    } else {
-      warnings.push(`Unknown currency "${parsed.settings.currency}", defaulting display to IDR.`);
+  if (parsed.settings !== undefined) {
+    if (!isRecord(parsed.settings)) {
+      throw new IncompatibleDocumentError(
+        'invalid_schema',
+        'Invalid JSON structure: "settings" must be an object.',
+        rawText
+      );
+    }
+    if (parsed.settings.currency !== undefined) {
+      if (
+        typeof parsed.settings.currency === 'string' &&
+        VALID_CURRENCIES.has(parsed.settings.currency)
+      ) {
+        currency = parsed.settings.currency as CurrencyCode;
+      } else if (isLegacy) {
+        warnings.push(
+          `Unknown currency "${String(parsed.settings.currency)}", defaulting display to IDR.`
+        );
+      } else {
+        throw new IncompatibleDocumentError(
+          'invalid_schema',
+          `Invalid settings.currency "${String(parsed.settings.currency)}".`,
+          rawText
+        );
+      }
     }
   }
 
@@ -615,14 +729,24 @@ export function parseAndMigrateGimerraDocument(rawText: string): ParsedMigration
     warnings.push('Backfilled missing vocabularies from defaults and existing entries.');
   }
 
+  let exportedAt: string;
+  if (typeof parsed.exportedAt === 'string' && parsed.exportedAt.length > 0) {
+    exportedAt = parsed.exportedAt;
+  } else if (isLegacy || parsed.exportedAt === undefined) {
+    exportedAt = new Date().toISOString();
+  } else {
+    throw new IncompatibleDocumentError(
+      'invalid_schema',
+      'Invalid JSON structure: "exportedAt" must be a non-empty string.',
+      rawText
+    );
+  }
+
   const data: GimerraDataFile = {
     schemaVersion: 1,
     datasetId,
     revision,
-    exportedAt:
-      typeof parsed.exportedAt === 'string' && parsed.exportedAt.length > 0
-        ? parsed.exportedAt
-        : new Date().toISOString(),
+    exportedAt,
     settings: { currency },
     vocabularies,
     games,
@@ -929,7 +1053,7 @@ function openJsonFileViaInput(): Promise<OpenedJsonResult | null> {
         return;
       }
       try {
-        const rawText = await file.text();
+        const rawText = await readFileTextStrictUtf8(file);
         const { data, migratedFrom, warnings } = parseAndMigrateGimerraDocument(rawText);
         resolve({
           data,
@@ -972,7 +1096,7 @@ export async function openJsonFile(): Promise<OpenedJsonResult | null> {
       });
       if (!handle) return null;
       const file = await handle.getFile();
-      const rawText = await file.text();
+      const rawText = await readFileTextStrictUtf8(file);
       const { data, migratedFrom, warnings } = parseAndMigrateGimerraDocument(rawText);
       return {
         data,
@@ -1007,7 +1131,7 @@ export async function readFromFileHandle(handle: FsaFileHandle): Promise<{
     }
   }
   const file = await handle.getFile();
-  const rawText = await file.text();
+  const rawText = await readFileTextStrictUtf8(file);
   const { data, migratedFrom, warnings } = parseAndMigrateGimerraDocument(rawText);
   return {
     data,
@@ -1019,6 +1143,41 @@ export async function readFromFileHandle(handle: FsaFileHandle): Promise<{
   };
 }
 
+async function verifyEmptyTarget(
+  handle: FsaFileHandle,
+  stageLabel: 'pre-write' | 'pre-close'
+): Promise<void> {
+  let currentFile: File | null = null;
+  try {
+    currentFile = await handle.getFile();
+  } catch (err) {
+    if (isPermissionError(err)) {
+      throw new PermissionLostError('denied');
+    }
+    const name = (err as { name?: unknown } | null)?.name;
+    if (name === 'NotFoundError') {
+      return;
+    }
+    const detail = err instanceof Error && err.message ? `: ${err.message}` : '';
+    throw new Error(
+      `Create aborted (${stageLabel}): unable to inspect selected target file${detail}`
+    );
+  }
+
+  if (typeof currentFile.size === 'number' && currentFile.size > 0) {
+    throw new Error(
+      'Selected file already contains data. Choose a new empty filename or use Open to load it.'
+    );
+  }
+
+  const currentRaw = await readFileTextStrictUtf8(currentFile);
+  if (currentRaw.length > 0) {
+    throw new Error(
+      'Selected file already contains data. Choose a new empty filename or use Open to load it.'
+    );
+  }
+}
+
 async function verifyBaselineUnchanged(
   handle: FsaFileHandle,
   expectedSnapshot: DiskSnapshot,
@@ -1028,7 +1187,7 @@ async function verifyBaselineUnchanged(
   let currentRaw: string;
   try {
     currentFile = await handle.getFile();
-    currentRaw = await currentFile.text();
+    currentRaw = await readFileTextStrictUtf8(currentFile);
   } catch (err) {
     if (isPermissionError(err)) {
       throw new PermissionLostError('denied');
@@ -1073,19 +1232,23 @@ export async function writeToFileHandle(
     }
   }
 
-  // Fail closed on baseline reread errors and compare exact raw bytes before creating writable stream.
-  if (options.expectedSnapshot && !options.forceOverwrite) {
+  // Fail closed on baseline reread errors and check empty/exact raw baseline before opening stream.
+  if (options.requireEmptyBaseline) {
+    await verifyEmptyTarget(handle, 'pre-write');
+  } else if (options.expectedSnapshot && !options.forceOverwrite) {
     await verifyBaselineUnchanged(handle, options.expectedSnapshot, 'pre-write');
   }
 
   const serialized = `${JSON.stringify(data, null, 2)}\n`;
   let writable: FsaWritableFileStream | null = null;
   try {
-    writable = await handle.createWritable();
+    writable = await handle.createWritable({ keepExistingData: false });
     await writable.write(serialized);
 
-    // Re-check exact raw baseline immediately before committing the staged write.
-    if (options.expectedSnapshot && !options.forceOverwrite) {
+    // Re-check empty target or exact raw baseline immediately before committing the staged write.
+    if (options.requireEmptyBaseline) {
+      await verifyEmptyTarget(handle, 'pre-close');
+    } else if (options.expectedSnapshot && !options.forceOverwrite) {
       await verifyBaselineUnchanged(handle, options.expectedSnapshot, 'pre-close');
     }
 
@@ -1112,7 +1275,7 @@ export async function writeToFileHandle(
   let verifiedRaw: string;
   try {
     verifiedFile = await handle.getFile();
-    verifiedRaw = await verifiedFile.text();
+    verifiedRaw = await readFileTextStrictUtf8(verifiedFile);
   } catch (err) {
     if (isPermissionError(err)) {
       throw new PermissionLostError('denied');
@@ -1155,32 +1318,11 @@ export async function createNewJsonFile(
         types: JSON_PICKER_TYPES,
       });
 
-      // Refuse to overwrite a non-empty existing file during "Create new file".
-      let existingFile: File | null = null;
-      try {
-        existingFile = await handle.getFile();
-      } catch (readErr) {
-        if (isPermissionError(readErr)) {
-          throw new PermissionLostError('denied');
-        }
-        // Newly picked handles may throw NotFoundError before first write on some browsers.
-        const name = (readErr as { name?: unknown } | null)?.name;
-        if (name !== 'NotFoundError') {
-          throw readErr instanceof Error
-            ? readErr
-            : new Error('Unable to inspect selected target file.');
-        }
-      }
-      if (existingFile) {
-        const existingRaw = await existingFile.text();
-        if (existingRaw.trim().length > 0) {
-          throw new Error(
-            'Selected file already contains data. Choose a new empty filename or use Open to load it.'
-          );
-        }
-      }
-
-      const snapshot = await writeToFileHandle(handle, fresh, { forceOverwrite: true });
+      // Refuse to overwrite non-empty targets before write AND through commit, with readback verification.
+      const snapshot = await writeToFileHandle(handle, fresh, {
+        requireEmptyBaseline: true,
+        requestPermission: true,
+      });
       return {
         data: fresh,
         fileName: handle.name || 'gimerra-data.json',

@@ -5,8 +5,8 @@ This document covers Gimerra's client-side persistence, IndexedDB working copies
 ## App-Scoped IndexedDB & Browser Keys
 
 Gimerra keeps its working copies in a dedicated, app-scoped IndexedDB database (`gimerra-working-copy`, object store `records`) with 4 record keys:
-- `active` — current validated working copy with monotonically increasing CAS `version`, `data` (`GimerraDataFile`), and `meta` (`DraftMeta`).
-- `previous` — immediately preceding working copy snapshot captured atomically inside the same `readwrite` transaction.
+- `active` — current validated working copy with monotonically increasing CAS `version`, `data` (`GimerraDataFile`), verbatim `rawText`, and `meta` (`DraftMeta`).
+- `previous` — immediately preceding working copy snapshot (including verbatim `rawText`) captured atomically inside the same `readwrite` transaction.
 - `recovery` — verbatim copy of any corrupted, invalid-schema, or unsupported-version JSON document.
 - `legacy-migration-backup` — verbatim pre-migration backup of any legacy `localStorage` draft (`gimerra:draftData` or `gimme:draftData`) plus `migratedAt` completion marker.
 
@@ -32,28 +32,36 @@ When no `active` IndexedDB record exists and a legacy `localStorage` draft (`gim
 4. Gimerra atomically writes the validated working copy to `active` with post-write readback verification, then records `migratedAt` on `legacy-migration-backup`.
 5. Original `localStorage` keys remain intact.
 
-## Atomic Compare-and-Swap (CAS) & Safe Close/Switch
+## Atomic Compare-and-Swap (CAS) & Ephemeral Close/Switch
 
-- Every IndexedDB working-copy write checks `expectedVersion` against `active.version` inside a single `readwrite` transaction. If another tab updated the working copy, the transaction aborts cleanly and surfaces a truthful conflict banner with **Download my copy** and **Reload local copy**.
-- Closing/switching a file defaults to **Keep copy & switch**, marking `closedForSwitch: true` on the active record so the Welcome screen presents **Saved working copy available** (**Resume session**, **Download backup JSON**, **Discard local copy**).
+- Every IndexedDB working-copy mutation requires an explicit numeric `expectedVersion` (no blind `null` overwrites):
+  - `writeWorkingCopyAtomic` rejects stale versions inside a single `readwrite` transaction, archives the existing record (with verbatim `rawText`) to `previous`, and verifies readback.
+  - `updateWorkingCopyMetaAtomic` verifies `version`, `datasetId`, and `revision` before updating only disk metadata, preventing delayed older disk-save completions from rolling back newer revisions.
+  - `clearWorkingCopyAtomic` verifies `expectedVersion` and archives the existing record to `previous` before deleting `active`; stale tabs fail closed.
+- Closing/switching with **Keep copy & switch** is ephemeral UI state (`isSwitchGateOpen`): opening, canceling, or resuming it does **not** mutate IndexedDB, `revision`, or save status. Older v1.2.0 `closedForSwitch: true` records are still honored on boot without writing on Resume.
+- `openDatabase` attaches `db.onversionchange` to close cleanly during upgrades and enforces a timeout guard so blocked upgrades surface recoverable UI instead of hanging.
+- Failed migration completion marker writes degrade cleanly with a warning instead of throwing or deleting originals.
 
 ## Hardened Direct-File Saving
 
 When linked to a disk file via the File System Access API:
+- **Durable-first edit pipeline:** Every edit is persisted and readback-verified in IndexedDB before scheduling a disk write. `DiskSaveCoordinator` strictly serializes writes across sessions and tags completions with `sessionToken`; `onSaved` ignores superseded sessions/datasets/revisions and updates only matching metadata via `updateWorkingCopyMetaAtomic`.
+- **Safe reload guard:** `canSafeReload()` blocks auto-reload while any IDB write is pending or while the durable `datasetId`/`revision` lags behind live in-memory state.
 - **Permission checks:** Checks `readwrite` permission before every write; reports **Unsaved changes** truthfully when denied or prompted.
-- **Fail-closed pre-write baseline check:** Reads `handle.getFile().text()` and compares exact raw text against `expectedSnapshot.rawText`. Any reread error aborts the save (never caught and ignored).
+- **Exclusive staged write:** Calls `createWritable({ keepExistingData: false })` and aborts on any error or mismatch.
+- **Fail-closed pre-write baseline check:** Checks `Blob.size` before reading, decodes UTF-8 strictly (`TextDecoder('utf-8', { fatal: true })`), and compares exact raw text against `expectedSnapshot.rawText`. Any reread error aborts the save.
 - **Mid-write (pre-close) verification:** Re-verifies exact raw baseline immediately before `writable.close()`; aborts the staged stream on mismatch or read failure.
-- **Post-write byte verification:** Immediately rereads the saved file after `close()` and asserts exact equality with the serialized JSON before reporting **Saved to disk**.
-- **Safe Create New File:** Inspects the selected file handle and refuses to overwrite an existing non-empty file.
+- **Post-write byte verification:** Immediately rereads the saved file after `close()` (strict UTF-8) and asserts exact equality with the serialized JSON before reporting **Saved to disk**.
+- **Safe Create New File:** Uses `requireEmptyBaseline: true` (never `forceOverwrite: true`) to verify an empty target at both `pre-write` and `pre-close`, plus post-write readback verification.
 - **Serialized latest-wins queue:** `DiskSaveCoordinator` guarantees max concurrency of 1.
 
 ## Schema Validation & Strict JSON Parsing
 
-- Enforces a **10 MiB** UTF-8 size limit (`src/lib/storage/jsonSafety.ts`).
-- Rejects duplicate JSON object keys at any nesting depth (including unicode-escaped duplicates).
-- Rejects duplicate `game.id` values.
-- Validates or backfills `datasetId` and `revision` (`0` for older v1 files) cleanly without mutating numeric `boughtPrice` values.
-- Silently maps legacy `S — Must Play`..`D — Optional` values in `playPriority` to `P1 — Must Play`..`P5 — Optional` on file open/import. (AI Sync accepts only `P1`–`P5`.)
+- Enforces a **10 MiB** UTF-8 size limit (`src/lib/storage/jsonSafety.ts`), checking `Blob.size` **before** reading bytes into memory.
+- Decodes UTF-8 strictly with `TextDecoder('utf-8', { fatal: true })` to reject malformed byte sequences.
+- Rejects duplicate JSON object keys and dangerous prototype-pollution keys (`__proto__`, `constructor`, `prototype`, including unicode-escaped variants) at any nesting depth.
+- Rejects duplicate `game.id` values and invalid canonical v1 field values (`backlogStatus`, `myRating`, `playPriority`, negative/non-finite `boughtPrice`, unknown `settings.currency`, malformed `category`/`vocabularies`, >50,000 games).
+- Explicitly supported legacy migrations (e.g., `S — Must Play`..`D — Optional`, unversioned/v0 docs, em-dash variants) are preserved verbatim in `recovery` **before** migrating. (AI Sync accepts only `P1`–`P5`.)
 
 ## Production CSP & Startup Recovery
 

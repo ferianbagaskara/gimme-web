@@ -33,7 +33,8 @@ export interface AiSyncDiffReport {
   contractVersion: typeof AI_SYNC_CONTRACT_VERSION;
   datasetId: string;
   baseRevision: number;
-  exportId: string | null;
+  exportId: string;
+  sessionId: string;
   fills: ProposedFill[];
   blocked: BlockedMutation[];
   newExperiences: string[];
@@ -54,19 +55,13 @@ function validateAiSyncEnvelope(
   parsed: Record<string, unknown>,
   current: GimerraDataFile,
   expectedSession?: AiSyncMetadata
-): string | null {
+): { exportId: string; sessionId: string } {
   const rawMeta = parsed.aiSync;
 
-  if (expectedSession) {
-    if (!isRecord(rawMeta)) {
-      throw new Error(
-        'Missing "aiSync" export metadata. Re-export from Step 1 and instruct your LLM to keep the "aiSync" object unchanged.'
-      );
-    }
-  } else if (rawMeta === undefined) {
-    return null;
-  } else if (!isRecord(rawMeta)) {
-    throw new Error('Invalid "aiSync" metadata: expected an object.');
+  if (!isRecord(rawMeta)) {
+    throw new Error(
+      'Missing "aiSync" export metadata. Re-export from Step 1 and instruct your LLM to keep the "aiSync" object unchanged.'
+    );
   }
 
   if (rawMeta.contractVersion !== AI_SYNC_CONTRACT_VERSION) {
@@ -97,13 +92,24 @@ function validateAiSyncEnvelope(
     throw new Error('Invalid "aiSync.exportId": expected a non-empty string.');
   }
 
-  if (expectedSession && rawMeta.exportId !== expectedSession.exportId) {
-    throw new Error(
-      'AI Sync export session ID does not match Step 1. Paste the response generated from your latest export.'
-    );
+  if (typeof rawMeta.sessionId !== 'string' || rawMeta.sessionId.trim().length === 0) {
+    throw new Error('Invalid "aiSync.sessionId": expected a non-empty string.');
   }
 
-  return rawMeta.exportId;
+  if (expectedSession) {
+    if (rawMeta.exportId !== expectedSession.exportId) {
+      throw new Error(
+        'AI Sync export ID does not match Step 1. Paste the response generated from your latest export.'
+      );
+    }
+    if (rawMeta.sessionId !== expectedSession.sessionId) {
+      throw new Error(
+        'AI Sync session ID does not match Step 1. Paste the response generated from your current session.'
+      );
+    }
+  }
+
+  return { exportId: rawMeta.exportId, sessionId: rawMeta.sessionId };
 }
 
 export function computeAiSyncDiff(
@@ -119,7 +125,7 @@ export function computeAiSyncDiff(
     throw new Error('Incoming JSON must be an object containing a "games" array.');
   }
 
-  const exportId = validateAiSyncEnvelope(parsedUnknown, current, expectedSession);
+  const { exportId, sessionId } = validateAiSyncEnvelope(parsedUnknown, current, expectedSession);
 
   const incomingById = new Map<string, Partial<GameEntry>>();
   const seenIncomingIds = new Set<string>();
@@ -174,6 +180,7 @@ export function computeAiSyncDiff(
     'boughtPrice',
     'gameStore',
     'addedAt',
+    'updatedAt',
   ];
 
   for (const orig of current.games) {
@@ -251,6 +258,7 @@ export function computeAiSyncDiff(
     datasetId: current.datasetId,
     baseRevision: current.revision,
     exportId,
+    sessionId,
     fills,
     blocked,
     newExperiences: Array.from(newExpSet),

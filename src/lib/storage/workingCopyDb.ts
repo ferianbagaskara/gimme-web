@@ -48,6 +48,7 @@ type StoredRecord = WorkingCopyRecord | RecoveryRecord | LegacyMigrationBackupRe
 export interface WorkingCopyDbOptions {
   idbFactory?: IDBFactory | null;
   localStorage?: Storage | null;
+  openTimeoutMs?: number;
 }
 
 export interface AtomicWriteResult {
@@ -111,13 +112,39 @@ function getIdbFactory(override?: IDBFactory | null): IDBFactory | null {
   }
 }
 
-function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
+const DEFAULT_OPEN_TIMEOUT_MS = 5000;
+
+function openDatabase(factory: IDBFactory, timeoutMs: number = DEFAULT_OPEN_TIMEOUT_MS): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer =
+      timeoutMs > 0
+        ? globalThis.setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            reject(
+              new Error(
+                'Gimerra IndexedDB working copy database timed out or is blocked by another tab.'
+              )
+            );
+          }, timeoutMs)
+        : null;
+
+    const clearTimer = () => {
+      if (timer !== null) {
+        globalThis.clearTimeout(timer);
+      }
+    };
+
     let request: IDBOpenDBRequest;
     try {
       request = factory.open(GIMERRA_DB_NAME, GIMERRA_DB_VERSION);
     } catch (err) {
-      reject(err);
+      if (!settled) {
+        settled = true;
+        clearTimer();
+        reject(err);
+      }
       return;
     }
 
@@ -128,11 +155,33 @@ function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
       }
     };
 
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () =>
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        closeSafe(db);
+      };
+      if (settled) {
+        closeSafe(db);
+        return;
+      }
+      settled = true;
+      clearTimer();
+      resolve(db);
+    };
+
+    request.onerror = () => {
+      if (settled) return;
+      settled = true;
+      clearTimer();
       reject(request.error ?? new Error('Failed to open Gimerra IndexedDB working copy store.'));
-    request.onblocked = () =>
+    };
+
+    request.onblocked = () => {
+      if (settled) return;
+      settled = true;
+      clearTimer();
       reject(new Error('Gimerra IndexedDB working copy database is blocked by another tab.'));
+    };
   });
 }
 
@@ -215,7 +264,7 @@ export async function isIndexedDbAvailable(
   }
   let db: IDBDatabase | null = null;
   try {
-    db = await openDatabase(factory);
+    db = await openDatabase(factory, options?.openTimeoutMs);
     return { available: true, error: null };
   } catch (err) {
     return {
@@ -227,12 +276,26 @@ export async function isIndexedDbAvailable(
   }
 }
 
+function serializeCanonical(data: GimerraDataFile): string {
+  return `${JSON.stringify(data, null, 2)}\n`;
+}
+
 export async function writeWorkingCopyAtomic(
   data: GimerraDataFile,
   meta: DraftMeta,
-  expectedVersion: number | null,
+  expectedVersion: number,
   options?: WorkingCopyDbOptions
 ): Promise<AtomicWriteResult> {
+  if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0) {
+    return {
+      ok: false,
+      conflict: false,
+      version: null,
+      currentVersion: null,
+      error: 'Invalid expected working copy version for atomic write.',
+    };
+  }
+
   const factory = getIdbFactory(options?.idbFactory);
   if (!factory) {
     return {
@@ -244,9 +307,10 @@ export async function writeWorkingCopyAtomic(
     };
   }
 
+  const expectedRaw = serializeCanonical(data);
   let db: IDBDatabase | null = null;
   try {
-    db = await openDatabase(factory);
+    db = await openDatabase(factory, options?.openTimeoutMs);
 
     const txOutcome = await new Promise<
       | { ok: true; version: number }
@@ -279,7 +343,7 @@ export async function writeWorkingCopyAtomic(
         const existing = (getReq.result as WorkingCopyRecord | undefined) ?? null;
         const currentVersion = existing?.version ?? 0;
 
-        if (expectedVersion !== null && currentVersion !== expectedVersion) {
+        if (currentVersion !== expectedVersion) {
           conflictResult = { conflict: true, currentVersion };
           try {
             tx.abort();
@@ -294,6 +358,7 @@ export async function writeWorkingCopyAtomic(
           store.put({
             ...existing,
             id: KEY_PREVIOUS,
+            rawText: existing.rawText ?? serializeCanonical(existing.data),
           } satisfies WorkingCopyRecord);
         }
 
@@ -301,6 +366,7 @@ export async function writeWorkingCopyAtomic(
           id: KEY_ACTIVE,
           version: nextVersion,
           data,
+          rawText: expectedRaw,
           meta: {
             ...meta,
             datasetId: data.datasetId,
@@ -360,7 +426,8 @@ export async function writeWorkingCopyAtomic(
       verified.version !== txOutcome.version ||
       verified.data.revision !== data.revision ||
       verified.data.datasetId !== data.datasetId ||
-      verified.data.games.length !== data.games.length
+      verified.data.games.length !== data.games.length ||
+      verified.rawText !== expectedRaw
     ) {
       return {
         ok: false,
@@ -391,6 +458,329 @@ export async function writeWorkingCopyAtomic(
   }
 }
 
+export async function updateWorkingCopyMetaAtomic(
+  expectedVersion: number,
+  expectedDatasetId: string,
+  expectedRevision: number,
+  metaPatch: Partial<DraftMeta>,
+  options?: WorkingCopyDbOptions
+): Promise<AtomicWriteResult> {
+  if (!Number.isSafeInteger(expectedVersion) || expectedVersion <= 0) {
+    return {
+      ok: false,
+      conflict: true,
+      version: null,
+      currentVersion: null,
+      error: 'Cannot update working copy metadata without a durable active version.',
+    };
+  }
+
+  const factory = getIdbFactory(options?.idbFactory);
+  if (!factory) {
+    return {
+      ok: false,
+      conflict: false,
+      version: null,
+      currentVersion: null,
+      error: 'IndexedDB is unavailable in this browser session.',
+    };
+  }
+
+  let db: IDBDatabase | null = null;
+  try {
+    db = await openDatabase(factory, options?.openTimeoutMs);
+
+    const txOutcome = await new Promise<
+      | { ok: true; version: number }
+      | { ok: false; conflict: boolean; currentVersion: number | null; error: string }
+    >((resolve) => {
+      let conflictResult: { conflict: true; currentVersion: number; error: string } | null = null;
+      let nextVersion = 1;
+      let txError: string | null = null;
+
+      let tx: IDBTransaction;
+      try {
+        tx = db!.transaction(GIMERRA_STORE_NAME, 'readwrite');
+      } catch (err) {
+        resolve({
+          ok: false,
+          conflict: false,
+          currentVersion: null,
+          error: getErrorMessage(err, 'Failed to start IndexedDB metadata transaction.'),
+        });
+        return;
+      }
+
+      const store = tx.objectStore(GIMERRA_STORE_NAME);
+      const getReq = store.get(KEY_ACTIVE);
+
+      getReq.onsuccess = () => {
+        const existing = (getReq.result as WorkingCopyRecord | undefined) ?? null;
+        const currentVersion = existing?.version ?? 0;
+
+        if (
+          !existing ||
+          existing.version !== expectedVersion ||
+          existing.data.datasetId !== expectedDatasetId ||
+          existing.data.revision !== expectedRevision
+        ) {
+          conflictResult = {
+            conflict: true,
+            currentVersion,
+            error: 'Working copy advanced before metadata update; skipped stale disk metadata.',
+          };
+          try {
+            tx.abort();
+          } catch {
+            // Ignore abort error.
+          }
+          return;
+        }
+
+        nextVersion = existing.version + 1;
+        const updatedRecord: WorkingCopyRecord = {
+          id: KEY_ACTIVE,
+          version: nextVersion,
+          data: existing.data,
+          rawText: existing.rawText ?? serializeCanonical(existing.data),
+          meta: {
+            ...existing.meta,
+            ...metaPatch,
+            datasetId: existing.data.datasetId,
+            revision: existing.data.revision,
+            updatedAt: new Date().toISOString(),
+          },
+          updatedAt: new Date().toISOString(),
+        };
+        store.put(updatedRecord);
+      };
+
+      getReq.onerror = () => {
+        txError = getErrorMessage(getReq.error, 'Failed to read working copy for metadata update.');
+      };
+
+      tx.oncomplete = () => {
+        resolve({ ok: true, version: nextVersion });
+      };
+
+      tx.onabort = () => {
+        if (conflictResult) {
+          resolve({
+            ok: false,
+            conflict: true,
+            currentVersion: conflictResult.currentVersion,
+            error: conflictResult.error,
+          });
+          return;
+        }
+        resolve({
+          ok: false,
+          conflict: false,
+          currentVersion: null,
+          error: txError ?? getErrorMessage(tx.error, 'Metadata update transaction aborted.'),
+        });
+      };
+
+      tx.onerror = () => {
+        txError = getErrorMessage(tx.error, 'Metadata update transaction failed.');
+      };
+    });
+
+    if (!txOutcome.ok) {
+      return {
+        ok: false,
+        conflict: txOutcome.conflict,
+        version: null,
+        currentVersion: txOutcome.currentVersion,
+        error: txOutcome.error,
+      };
+    }
+
+    const verified = await readRecord<WorkingCopyRecord>(db, KEY_ACTIVE);
+    if (
+      !verified ||
+      verified.version !== txOutcome.version ||
+      verified.data.datasetId !== expectedDatasetId ||
+      verified.data.revision !== expectedRevision
+    ) {
+      return {
+        ok: false,
+        conflict: false,
+        version: null,
+        currentVersion: verified?.version ?? null,
+        error: 'Working copy metadata verification failed after IndexedDB update.',
+      };
+    }
+
+    return {
+      ok: true,
+      conflict: false,
+      version: verified.version,
+      currentVersion: verified.version,
+      error: null,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      conflict: false,
+      version: null,
+      currentVersion: null,
+      error: getErrorMessage(err, 'Failed to update working copy metadata in IndexedDB.'),
+    };
+  } finally {
+    closeSafe(db);
+  }
+}
+
+export async function clearWorkingCopyAtomic(
+  expectedVersion: number,
+  options?: WorkingCopyDbOptions
+): Promise<AtomicWriteResult> {
+  if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0) {
+    return {
+      ok: false,
+      conflict: false,
+      version: null,
+      currentVersion: null,
+      error: 'Invalid expected working copy version for atomic clear.',
+    };
+  }
+
+  const factory = getIdbFactory(options?.idbFactory);
+  if (!factory) {
+    return {
+      ok: false,
+      conflict: false,
+      version: null,
+      currentVersion: null,
+      error: 'IndexedDB is unavailable in this browser session.',
+    };
+  }
+
+  let db: IDBDatabase | null = null;
+  try {
+    db = await openDatabase(factory, options?.openTimeoutMs);
+
+    const txOutcome = await new Promise<
+      | { ok: true }
+      | { ok: false; conflict: boolean; currentVersion: number | null; error: string }
+    >((resolve) => {
+      let conflictResult: { conflict: true; currentVersion: number } | null = null;
+      let txError: string | null = null;
+
+      let tx: IDBTransaction;
+      try {
+        tx = db!.transaction(GIMERRA_STORE_NAME, 'readwrite');
+      } catch (err) {
+        resolve({
+          ok: false,
+          conflict: false,
+          currentVersion: null,
+          error: getErrorMessage(err, 'Failed to start IndexedDB clear transaction.'),
+        });
+        return;
+      }
+
+      const store = tx.objectStore(GIMERRA_STORE_NAME);
+      const getReq = store.get(KEY_ACTIVE);
+
+      getReq.onsuccess = () => {
+        const existing = (getReq.result as WorkingCopyRecord | undefined) ?? null;
+        const currentVersion = existing?.version ?? 0;
+
+        if (currentVersion !== expectedVersion) {
+          conflictResult = { conflict: true, currentVersion };
+          try {
+            tx.abort();
+          } catch {
+            // Ignore abort error.
+          }
+          return;
+        }
+
+        if (existing) {
+          store.put({
+            ...existing,
+            id: KEY_PREVIOUS,
+            rawText: existing.rawText ?? serializeCanonical(existing.data),
+          } satisfies WorkingCopyRecord);
+          store.delete(KEY_ACTIVE);
+        }
+      };
+
+      getReq.onerror = () => {
+        txError = getErrorMessage(getReq.error, 'Failed to read current working copy version.');
+      };
+
+      tx.oncomplete = () => {
+        resolve({ ok: true });
+      };
+
+      tx.onabort = () => {
+        if (conflictResult) {
+          resolve({
+            ok: false,
+            conflict: true,
+            currentVersion: conflictResult.currentVersion,
+            error:
+              'Local working copy was updated in another tab. Reload or download a backup before discarding.',
+          });
+          return;
+        }
+        resolve({
+          ok: false,
+          conflict: false,
+          currentVersion: null,
+          error: txError ?? getErrorMessage(tx.error, 'IndexedDB clear transaction aborted.'),
+        });
+      };
+
+      tx.onerror = () => {
+        txError = getErrorMessage(tx.error, 'IndexedDB clear transaction failed.');
+      };
+    });
+
+    if (!txOutcome.ok) {
+      return {
+        ok: false,
+        conflict: txOutcome.conflict,
+        version: null,
+        currentVersion: txOutcome.currentVersion,
+        error: txOutcome.error,
+      };
+    }
+
+    const remaining = await readRecord<WorkingCopyRecord>(db, KEY_ACTIVE);
+    if (remaining) {
+      return {
+        ok: false,
+        conflict: false,
+        version: null,
+        currentVersion: remaining.version,
+        error: 'Working copy could not be cleared from IndexedDB.',
+      };
+    }
+
+    return {
+      ok: true,
+      conflict: false,
+      version: 0,
+      currentVersion: 0,
+      error: null,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      conflict: false,
+      version: null,
+      currentVersion: null,
+      error: getErrorMessage(err, 'Failed to clear working copy from IndexedDB.'),
+    };
+  } finally {
+    closeSafe(db);
+  }
+}
+
 export async function preserveRecoveryInDb(
   doc: PreservedDocument,
   options?: WorkingCopyDbOptions
@@ -405,7 +795,7 @@ export async function preserveRecoveryInDb(
 
   let db: IDBDatabase | null = null;
   try {
-    db = await openDatabase(factory);
+    db = await openDatabase(factory, options?.openTimeoutMs);
     const record: RecoveryRecord = {
       id: KEY_RECOVERY,
       doc,
@@ -434,7 +824,7 @@ export async function readRecoveryFromDb(
   if (factory) {
     let db: IDBDatabase | null = null;
     try {
-      db = await openDatabase(factory);
+      db = await openDatabase(factory, options?.openTimeoutMs);
       const record = await readRecord<RecoveryRecord>(db, KEY_RECOVERY);
       if (record?.doc) return record.doc;
     } catch {
@@ -477,7 +867,7 @@ export async function clearRecoveryInDb(
   if (!factory) return;
   let db: IDBDatabase | null = null;
   try {
-    db = await openDatabase(factory);
+    db = await openDatabase(factory, options?.openTimeoutMs);
     await deleteRecord(db, KEY_RECOVERY);
     if (options?.alsoClearWorkingCopy) {
       await deleteRecord(db, KEY_ACTIVE);
@@ -495,7 +885,7 @@ export async function clearWorkingCopyFromDb(options?: WorkingCopyDbOptions): Pr
   if (!factory) return;
   let db: IDBDatabase | null = null;
   try {
-    db = await openDatabase(factory);
+    db = await openDatabase(factory, options?.openTimeoutMs);
     await deleteRecord(db, KEY_ACTIVE);
     await deleteRecord(db, KEY_PREVIOUS);
   } catch {
@@ -512,13 +902,15 @@ export async function readWorkingCopyRawForExport(
   if (!factory) return null;
   let db: IDBDatabase | null = null;
   try {
-    db = await openDatabase(factory);
+    db = await openDatabase(factory, options?.openTimeoutMs);
     const recovery = await readRecord<RecoveryRecord>(db, KEY_RECOVERY);
     if (recovery?.doc?.rawText) return recovery.doc.rawText;
     const active = await readRecord<WorkingCopyRecord>(db, KEY_ACTIVE);
-    if (active?.data) return `${JSON.stringify(active.data, null, 2)}\n`;
+    if (active?.rawText) return active.rawText;
+    if (active?.data) return serializeCanonical(active.data);
     const previous = await readRecord<WorkingCopyRecord>(db, KEY_PREVIOUS);
-    if (previous?.data) return `${JSON.stringify(previous.data, null, 2)}\n`;
+    if (previous?.rawText) return previous.rawText;
+    if (previous?.data) return serializeCanonical(previous.data);
     const legacy = await readRecord<LegacyMigrationBackupRecord>(db, KEY_LEGACY_BACKUP);
     if (legacy?.rawText) return legacy.rawText;
     return null;
@@ -618,7 +1010,7 @@ export async function loadAndMigrateWorkingCopy(
 
   let db: IDBDatabase | null = null;
   try {
-    db = await openDatabase(factory);
+    db = await openDatabase(factory, options?.openTimeoutMs);
   } catch (err) {
     const legacy = readLegacyLocalDraftNonDestructive(local);
     let fallbackDraft: { data: GimerraDataFile; fileName: string; meta: DraftMeta } | null = null;
@@ -644,9 +1036,31 @@ export async function loadAndMigrateWorkingCopy(
     const active = await readRecord<WorkingCopyRecord>(db, KEY_ACTIVE);
 
     if (active) {
+      const rawActive = active.rawText ?? JSON.stringify(active.data);
       try {
-        const rawActive = JSON.stringify(active.data);
         const parsed = parseAndMigrateGimerraDocument(rawActive);
+        let nextPreservedBackup = preservedBackup;
+        if (parsed.migratedFrom) {
+          const doc: PreservedDocument = {
+            rawText: rawActive,
+            fileName: active.meta.fileName || 'gimerra-data.json',
+            reason: 'invalid_schema',
+            message: `Original working copy preserved before migrating from ${parsed.migratedFrom} to schemaVersion 1.`,
+            capturedAt: new Date().toISOString(),
+          };
+          const backupRes = await preserveRecoveryInDb(doc, options);
+          if (backupRes.ok) {
+            nextPreservedBackup = doc;
+          } else {
+            return {
+              kind: 'migration-failed',
+              error: `Working copy migration stopped because backing up original data failed: ${
+                backupRes.error ?? 'verification failed.'
+              }`,
+              preservedBackup,
+            };
+          }
+        }
         return {
           kind: 'loaded',
           data: parsed.data,
@@ -655,7 +1069,7 @@ export async function loadAndMigrateWorkingCopy(
           version: active.version,
           migratedFrom: parsed.migratedFrom,
           warnings: parsed.warnings,
-          preservedBackup,
+          preservedBackup: nextPreservedBackup,
           storageError: null,
         };
       } catch (err) {
@@ -665,7 +1079,7 @@ export async function loadAndMigrateWorkingCopy(
             : new IncompatibleDocumentError(
                 'corrupted_json',
                 getErrorMessage(err, 'Stored IndexedDB working copy is corrupted.'),
-                JSON.stringify(active.data)
+                rawActive
               );
 
         const doc: PreservedDocument = {
@@ -785,10 +1199,18 @@ export async function loadAndMigrateWorkingCopy(
     }
 
     // STEP 4: Record migration completion marker inside backup record (still keeping originals intact).
-    await putRecord(db, {
-      ...backupRecord,
-      migratedAt: new Date().toISOString(),
-    });
+    let markerError: string | null = null;
+    try {
+      await putRecord(db, {
+        ...backupRecord,
+        migratedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      markerError = `Migration completed, but saving the migration marker failed: ${getErrorMessage(
+        err,
+        'IndexedDB write failed.'
+      )}`;
+    }
 
     const sourceLabel = legacy.sourceDataKey.startsWith('gimme:')
       ? 'legacy gimme localStorage'
@@ -806,7 +1228,13 @@ export async function loadAndMigrateWorkingCopy(
       migratedFrom,
       warnings: parsed.warnings,
       preservedBackup,
-      storageError: null,
+      storageError: markerError,
+    };
+  } catch (err) {
+    return {
+      kind: 'storage-blocked',
+      error: getErrorMessage(err, 'Failed to read working copy from IndexedDB.'),
+      fallbackDraft: null,
     };
   } finally {
     closeSafe(db);

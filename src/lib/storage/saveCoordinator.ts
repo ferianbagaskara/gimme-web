@@ -13,7 +13,7 @@ import {
 
 export interface SaveCoordinatorCallbacks {
   onSaving: () => void;
-  onSaved: (snapshot: DiskSnapshot, data: GimerraDataFile) => void;
+  onSaved: (snapshot: DiskSnapshot, data: GimerraDataFile, sessionToken: number) => void;
   onConflict: (conflict: ExternalConflictState) => void;
   onPermissionLost: (state: 'prompt' | 'denied', message: string) => void;
   onError: (message: string) => void;
@@ -28,6 +28,8 @@ export class DiskSaveCoordinator {
   private handle: FsaFileHandle | null = null;
   private snapshot: DiskSnapshot | null = null;
   private sessionId = 0;
+  private ownerSessionToken = 0;
+  private activeWritePromise: Promise<void> = Promise.resolve();
   private debounceMs: number;
   private timerId: ReturnType<typeof setTimeout> | null = null;
   private inFlight = false;
@@ -53,8 +55,17 @@ export class DiskSaveCoordinator {
     this.writer = options?.writer ?? writeToFileHandle;
   }
 
-  public resetSession(handle: FsaFileHandle | null, snapshot: DiskSnapshot | null): void {
+  public resetSession(
+    handle: FsaFileHandle | null,
+    snapshot: DiskSnapshot | null,
+    ownerSessionToken?: number
+  ): void {
     this.sessionId += 1;
+    if (ownerSessionToken !== undefined) {
+      this.ownerSessionToken = ownerSessionToken;
+    } else {
+      this.ownerSessionToken += 1;
+    }
     this.clearTimer();
     this.handle = handle;
     this.snapshot = snapshot;
@@ -62,6 +73,10 @@ export class DiskSaveCoordinator {
     this.pendingOptions = {};
     this.inFlight = false;
     this.resolveWaiters(false);
+  }
+
+  public getSessionToken(): number {
+    return this.ownerSessionToken;
   }
 
   public updateSnapshot(snapshot: DiskSnapshot | null): void {
@@ -159,6 +174,7 @@ export class DiskSaveCoordinator {
     }
 
     const currentSession = this.sessionId;
+    const ownerToken = this.ownerSessionToken;
     const handle = this.handle;
     this.inFlight = true;
     let lastSuccess = true;
@@ -173,15 +189,29 @@ export class DiskSaveCoordinator {
       this.pendingData = null;
       this.pendingOptions = {};
 
+      // Strictly serialize disk writes across resets as well as within a session.
+      const prevWrite = this.activeWritePromise;
+      let releaseCurrentWrite!: () => void;
+      this.activeWritePromise = new Promise<void>((resolve) => {
+        releaseCurrentWrite = resolve;
+      });
+
       try {
+        await prevWrite;
+        if (currentSession !== this.sessionId) {
+          releaseCurrentWrite();
+          return;
+        }
         const nextSnapshot = await this.writer(handle, dataToWrite, writeOpts);
+        releaseCurrentWrite();
         if (currentSession !== this.sessionId) return;
         this.snapshot = nextSnapshot;
         lastSuccess = true;
         if (!this.pendingData) {
-          this.callbacks.onSaved(nextSnapshot, dataToWrite);
+          this.callbacks.onSaved(nextSnapshot, dataToWrite, ownerToken);
         }
       } catch (err) {
+        releaseCurrentWrite();
         if (currentSession !== this.sessionId) return;
         lastSuccess = false;
         this.pendingData = null;

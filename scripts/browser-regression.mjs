@@ -4,8 +4,22 @@ import path from 'node:path';
 import { chromium } from 'playwright-core';
 
 const DIST_DIR = path.resolve(process.cwd(), 'dist');
-const CHROME_PATH =
-  process.env.GIMERRA_CHROME_PATH || 'D:\\ai-tools\\tmp\\filmmi-chrome\\chrome.exe';
+
+function resolveChromeExecutable() {
+  const candidates = [
+    process.env.GIMERRA_CHROME_PATH,
+    'D:\\ai-tools\\tmp\\filmmi-chrome\\chrome.exe',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/google-chrome',
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -90,9 +104,7 @@ async function runSuite() {
   if (!fs.existsSync(DIST_DIR)) {
     throw new Error('dist/ not found. Run npm run build first.');
   }
-  if (!fs.existsSync(CHROME_PATH)) {
-    throw new Error(`Chromium binary not found at ${CHROME_PATH}`);
-  }
+  const executablePath = resolveChromeExecutable();
 
   const distHtml = fs.readFileSync(path.join(DIST_DIR, 'index.html'), 'utf8');
   assert(
@@ -103,7 +115,7 @@ async function runSuite() {
 
   const { server, url } = await startStaticServer(DIST_DIR);
   const browser = await chromium.launch({
-    executablePath: CHROME_PATH,
+    ...(executablePath ? { executablePath } : {}),
     headless: true,
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
   });
@@ -369,7 +381,15 @@ async function runSuite() {
     const datasetMatch = promptText?.match(/datasetId: "([^"]+)"/);
     const revMatch = promptText?.match(/baseRevision: (\d+)/);
     const exportMatch = promptText?.match(/exportId: "([^"]+)"/);
-    assert(Boolean(datasetMatch && revMatch && exportMatch), 'AI Sync Step 1 shows export identity');
+    const sessionMatch = promptText?.match(/sessionId: "([^"]+)"/);
+    assert(
+      Boolean(datasetMatch && revMatch && exportMatch && sessionMatch),
+      'AI Sync Step 1 shows export identity including sessionId'
+    );
+    assert(
+      Boolean(promptText?.includes('minimized')),
+      'AI Sync Step 1 states minimized export omitting financial/store fields'
+    );
 
     await aiDialog.getByRole('tab', { name: /Import & Review/i }).click();
     const textarea = aiDialog.locator('#ai-sync-json-input');
@@ -382,6 +402,7 @@ async function runSuite() {
           datasetId: datasetMatch[1],
           baseRevision: Number(revMatch[1]) + 9,
           exportId: exportMatch[1],
+          sessionId: sessionMatch[1],
         },
         games: [],
       })
@@ -400,6 +421,7 @@ async function runSuite() {
           datasetId: 'ds_wrong',
           baseRevision: Number(revMatch[1]),
           exportId: exportMatch[1],
+          sessionId: sessionMatch[1],
         },
         games: [],
       })
@@ -410,6 +432,25 @@ async function runSuite() {
       'AI Sync rejects mismatched datasetId'
     );
 
+    // Wrong sessionId rejected
+    await textarea.fill(
+      JSON.stringify({
+        aiSync: {
+          contractVersion: 1,
+          datasetId: datasetMatch[1],
+          baseRevision: Number(revMatch[1]),
+          exportId: exportMatch[1],
+          sessionId: 'sess_wrong',
+        },
+        games: [],
+      })
+    );
+    await aiDialog.getByRole('button', { name: 'Analyze JSON' }).click();
+    assert(
+      (await aiDialog.getByRole('alert').textContent())?.includes('session ID'),
+      'AI Sync rejects mismatched sessionId'
+    );
+
     // Duplicate ID rejected
     await textarea.fill(
       JSON.stringify({
@@ -418,6 +459,7 @@ async function runSuite() {
           datasetId: datasetMatch[1],
           baseRevision: Number(revMatch[1]),
           exportId: exportMatch[1],
+          sessionId: sessionMatch[1],
         },
         games: [
           { id: 'gm_003', name: 'Alan Wake 2' },
@@ -439,6 +481,7 @@ async function runSuite() {
           datasetId: datasetMatch[1],
           baseRevision: Number(revMatch[1]),
           exportId: exportMatch[1],
+          sessionId: sessionMatch[1],
         },
         games: [
           {
@@ -672,10 +715,14 @@ async function runSuite() {
             throw new Error('Simulated disk reread failure');
           }
           const text = window.__MOCK_FSA__.content;
+          const bytes = new TextEncoder().encode(text);
           return {
             name: 'mock-library.json',
-            size: text.length,
+            size: bytes.byteLength,
             lastModified: window.__MOCK_FSA__.lastModified,
+            async arrayBuffer() {
+              return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+            },
             async text() {
               return text;
             },
@@ -734,6 +781,338 @@ async function runSuite() {
     assert(true, 'Denied disk permission displays truthful permission banner');
 
     await fsaCtx.close();
+
+    // ------------------------------------------------------------------
+    // 8. Two-Tab Stale-Close & Fail-Closed Stale Replacement / Discard
+    // ------------------------------------------------------------------
+    console.log('Running two-tab stale-close & single-tab delayed Resume checks...');
+    const readIdbState = async (p) =>
+      p.evaluate(
+        () =>
+          new Promise((resolve, reject) => {
+            const req = indexedDB.open('gimerra-working-copy', 1);
+            req.onerror = () => reject(req.error);
+            req.onsuccess = () => {
+              const db = req.result;
+              const tx = db.transaction('records', 'readonly');
+              const s = tx.objectStore('records');
+              const out = { active: null, previous: null };
+              s.get('active').onsuccess = (e) => {
+                const r = e.target.result;
+                out.active = r
+                  ? { version: r.version, revision: r.data.revision, games: r.data.games.length }
+                  : null;
+              };
+              s.get('previous').onsuccess = (e) => {
+                const r = e.target.result;
+                out.previous = r
+                  ? { version: r.version, revision: r.data.revision, games: r.data.games.length }
+                  : null;
+              };
+              tx.oncomplete = () => {
+                db.close();
+                resolve(out);
+              };
+            };
+          })
+      );
+
+    const tabCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const tabA = await tabCtx.newPage();
+    attachErrorCollectors(tabA);
+    await tabA.goto(url, { waitUntil: 'networkidle' });
+    await tabA.getByRole('button', { name: 'Load example library' }).click();
+    await tabA.getByRole('heading', { name: 'Overview' }).waitFor();
+    await tabA.waitForTimeout(250);
+
+    const tabB = await tabCtx.newPage();
+    attachErrorCollectors(tabB);
+    await tabB.goto(url, { waitUntil: 'networkidle' });
+    await tabB.getByRole('heading', { name: 'Overview' }).waitFor();
+    await tabB.waitForTimeout(150);
+
+    // Tab A adds a 5th game
+    await tabA.getByRole('button', { name: 'Add Game' }).click();
+    await tabA.locator('#game-form-name').fill('Hades II');
+    await tabA.getByRole('dialog').getByRole('button', { name: 'Add Game' }).click();
+    await tabA.waitForTimeout(350);
+    const idbBeforeB = await readIdbState(tabA);
+    assert(idbBeforeB.active?.games === 5, 'Tab A durably persisted 5-game revision');
+
+    // Stale Tab B selects Close / Switch file -> Keep copy & switch
+    await tabB.locator('header button[aria-label*="example-gimerra-data.json"]').click();
+    await tabB.getByRole('menuitem', { name: 'Close / Switch file' }).click();
+    await tabB.getByRole('button', { name: /Resume session/i }).waitFor();
+    await tabB.waitForTimeout(350);
+    const idbAfterStaleB = await readIdbState(tabB);
+    assert(
+      idbAfterStaleB.active?.games === 5 && idbAfterStaleB.active?.version === idbBeforeB.active?.version,
+      'Stale Tab B Close/Switch does NOT roll back or mutate Tab A active IDB copy'
+    );
+
+    // Stale Tab B attempting explicit replacement (Load example) MUST fail closed with conflict
+    await tabB.getByRole('button', { name: 'Load example library' }).click();
+    await tabB.getByText('Working copy changed in another tab').waitFor();
+    const idbAfterStaleReplace = await readIdbState(tabB);
+    assert(
+      idbAfterStaleReplace.active?.games === 5,
+      'Stale Tab B replacement fails closed and preserves Tab A 5-game active copy'
+    );
+
+    // Stale Tab B attempting Discard local copy MUST fail closed with conflict
+    await tabB.getByRole('button', { name: /Discard local copy/i }).click();
+    await tabB.getByRole('button', { name: /Confirm discard/i }).click();
+    await tabB.waitForTimeout(250);
+    const idbAfterStaleDiscard = await readIdbState(tabB);
+    assert(
+      idbAfterStaleDiscard.active?.games === 5,
+      'Stale Tab B discard fails closed and preserves Tab A 5-game active copy'
+    );
+    await tabCtx.close();
+
+    // ------------------------------------------------------------------
+    // 9. Single-Tab Delayed Resume (Zero False Conflict) & Non-Stale Replace
+    // ------------------------------------------------------------------
+    const singleCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const singlePage = await singleCtx.newPage();
+    const singleErrors = attachErrorCollectors(singlePage);
+    await singlePage.goto(url, { waitUntil: 'networkidle' });
+    await singlePage.getByRole('button', { name: 'Load example library' }).click();
+    await singlePage.getByRole('heading', { name: 'Overview' }).waitFor();
+    await singlePage.waitForTimeout(250);
+    const beforeSwitch = await readIdbState(singlePage);
+
+    await singlePage.locator('header button[aria-label*="example-gimerra-data.json"]').click();
+    await singlePage.getByRole('menuitem', { name: 'Close / Switch file' }).click();
+    await singlePage.getByRole('button', { name: /Resume session/i }).waitFor();
+    await singlePage.waitForTimeout(450);
+    await singlePage.getByRole('button', { name: /Resume session/i }).click();
+    await singlePage.getByRole('heading', { name: 'Overview' }).waitFor();
+    await singlePage.waitForTimeout(300);
+
+    const singleAlerts = await singlePage.locator('[role="alert"]').count();
+    const singleStatus = await singlePage
+      .locator('header button[aria-label*="example-gimerra-data.json"]')
+      .getAttribute('aria-label');
+    const afterResume = await readIdbState(singlePage);
+    assert(singleAlerts === 0, 'Single-tab delayed Resume produces zero conflict alerts');
+    assert(
+      singleStatus?.startsWith('Local draft'),
+      `Single-tab delayed Resume preserves Local draft status (got: ${singleStatus})`
+    );
+    assert(
+      afterResume.active?.version === beforeSwitch.active?.version &&
+        afterResume.active?.revision === beforeSwitch.active?.revision,
+      'Single-tab Close/Switch + Resume does not bump IDB version or revision'
+    );
+
+    // Non-stale explicit replacement succeeds and preserves previous copy
+    await singlePage.getByRole('button', { name: 'Add Game' }).click();
+    await singlePage.locator('#game-form-name').fill('Before Replace');
+    await singlePage.getByRole('dialog').getByRole('button', { name: 'Add Game' }).click();
+    await singlePage.waitForTimeout(250);
+    await singlePage.locator('header button[aria-label*="example-gimerra-data.json"]').click();
+    await singlePage.getByRole('menuitem', { name: 'Close / Switch file' }).click();
+    const singleSafeClose = singlePage.getByRole('dialog', { name: 'Save before switching?' });
+    await singleSafeClose.waitFor();
+    await singleSafeClose.getByRole('button', { name: 'Cancel' }).last().click();
+    assert(
+      (await singlePage.getByRole('heading', { name: 'Overview' }).isVisible()) &&
+        (await readIdbState(singlePage)).active?.games === 5,
+      'Canceling switch gate leaves active library untouched'
+    );
+    await singlePage.locator('header button[aria-label*="example-gimerra-data.json"]').click();
+    await singlePage.getByRole('menuitem', { name: 'Close / Switch file' }).click();
+    await singleSafeClose.waitFor();
+    await singleSafeClose.getByRole('button', { name: 'Keep copy & switch' }).click();
+    await singlePage.getByRole('button', { name: 'Load example library' }).click();
+    await singlePage.getByRole('heading', { name: 'Overview' }).waitFor();
+    await singlePage.waitForTimeout(250);
+    const afterReplace = await readIdbState(singlePage);
+    assert(
+      afterReplace.active?.games === 4 && afterReplace.previous?.games === 5,
+      'Non-stale replacement switches active to 4 games and preserves 5-game previous copy'
+    );
+    assert(singleErrors.length === 0, 'Zero errors in single-tab Resume/replace flow');
+    await singleCtx.close();
+
+    // ------------------------------------------------------------------
+    // 10. Delayed Older Disk Completion & Interrupted Save
+    // ------------------------------------------------------------------
+    console.log('Running delayed disk-save completion & non-empty Create checks...');
+    const raceCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const racePage = await raceCtx.newPage();
+    attachErrorCollectors(racePage);
+    await racePage.addInitScript(() => {
+      const initialDoc = {
+        schemaVersion: 1,
+        datasetId: 'ds_race_mock',
+        revision: 1,
+        exportedAt: '2026-12-26T00:00:00Z',
+        settings: { currency: 'IDR' },
+        vocabularies: { stores: ['N/A', 'Steam'], experiences: [], categories: [] },
+        games: [
+          {
+            id: 'gm_r1',
+            name: 'Race Base',
+            backlogStatus: 'Playing',
+            myRating: 'A — Great',
+            boughtPrice: 50000,
+            playPriority: 'P1 — Must Play',
+            gameplayExperience: '',
+            category: [],
+            gameStore: 'Steam',
+            addedAt: '2026-12-01',
+            updatedAt: '2026-12-01',
+          },
+        ],
+      };
+      window.__RACE_FSA__ = {
+        content: JSON.stringify(initialDoc, null, 2) + '\n',
+        lastModified: 1000,
+        delayNextCloseMs: 0,
+        releaseClose: null,
+        writeCount: 0,
+      };
+      const mockHandle = {
+        name: 'race.json',
+        async queryPermission() {
+          return 'granted';
+        },
+        async requestPermission() {
+          return 'granted';
+        },
+        async getFile() {
+          const text = window.__RACE_FSA__.content;
+          const bytes = new TextEncoder().encode(text);
+          return {
+            name: 'race.json',
+            size: bytes.byteLength,
+            lastModified: window.__RACE_FSA__.lastModified,
+            async arrayBuffer() {
+              return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+            },
+            async text() {
+              return text;
+            },
+          };
+        },
+        async createWritable() {
+          let buf = '';
+          return {
+            async write(chunk) {
+              buf = chunk;
+            },
+            async close() {
+              window.__RACE_FSA__.writeCount += 1;
+              if (window.__RACE_FSA__.delayNextCloseMs > 0) {
+                window.__RACE_FSA__.delayNextCloseMs = 0;
+                await new Promise((resolve) => {
+                  window.__RACE_FSA__.releaseClose = resolve;
+                });
+              }
+              window.__RACE_FSA__.content = buf;
+              window.__RACE_FSA__.lastModified += 100;
+            },
+            async abort() {
+              buf = '';
+            },
+          };
+        },
+      };
+      const nonEmptyNewHandle = {
+        ...mockHandle,
+        name: 'existing-nonempty.json',
+      };
+      window.showOpenFilePicker = async () => [mockHandle];
+      window.showSaveFilePicker = async () => nonEmptyNewHandle;
+    });
+
+    await racePage.goto(url, { waitUntil: 'networkidle' });
+    // Create New against non-empty file MUST refuse without overwriting
+    await racePage.getByRole('button', { name: 'Create new file' }).click();
+    await racePage.getByText(/already contains data/i).waitFor();
+    assert(true, 'Create new file refuses to overwrite a non-empty target');
+
+    // Open race.json, stall first save close, add second game, then release first save
+    await racePage.getByRole('button', { name: 'Open gimerra-data.json' }).click();
+    await racePage.getByText('Race Base').waitFor();
+    await racePage.evaluate(() => {
+      window.__RACE_FSA__.delayNextCloseMs = 1;
+    });
+    await racePage.getByRole('button', { name: 'Add Game' }).click();
+    await racePage.locator('#game-form-name').fill('First Slow Edit');
+    await racePage.getByRole('dialog').getByRole('button', { name: 'Add Game' }).click();
+    // Wait until the first close is actually suspended in-flight (CSP-safe loop; no waitForFunction eval)
+    let suspended = false;
+    for (let i = 0; i < 60; i += 1) {
+      suspended = await racePage.evaluate(() => Boolean(window.__RACE_FSA__.releaseClose));
+      if (suspended) break;
+      await racePage.waitForTimeout(50);
+    }
+    assert(suspended, 'First disk save write entered suspended in-flight state');
+
+    // Add second edit while first save is still in-flight
+    await racePage.getByRole('button', { name: 'Add Game' }).click();
+    await racePage.locator('#game-form-name').fill('Second Newer Edit');
+    await racePage.getByRole('dialog').getByRole('button', { name: 'Add Game' }).click();
+    await racePage.waitForTimeout(150);
+
+    // Release older first close
+    await racePage.evaluate(() => {
+      window.__RACE_FSA__.releaseClose?.();
+      window.__RACE_FSA__.releaseClose = null;
+    });
+    await racePage.waitForTimeout(600);
+
+    const raceIdb = await readIdbState(racePage);
+    const raceDisk = await racePage.evaluate(() => JSON.parse(window.__RACE_FSA__.content));
+    const raceStatus = await racePage
+      .locator('header button[aria-label*="race.json"]')
+      .getAttribute('aria-label');
+    assert(
+      raceIdb.active?.games === 3 && raceDisk.games.length === 3,
+      'Delayed older disk save does NOT roll back newer 3-game IDB or disk state'
+    );
+    assert(
+      raceStatus?.startsWith('Saved to disk'),
+      `Final status is Saved to disk after newer edit commits (got: ${raceStatus})`
+    );
+    await raceCtx.close();
+
+    // ------------------------------------------------------------------
+    // 11. Blocked IndexedDB Shows Recoverable UI (Never Infinite Loading)
+    // ------------------------------------------------------------------
+    console.log('Running blocked IndexedDB recovery check...');
+    const blockedCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const blockedPage = await blockedCtx.newPage();
+    attachErrorCollectors(blockedPage);
+    await blockedPage.addInitScript(() => {
+      Object.defineProperty(window, 'indexedDB', {
+        configurable: true,
+        get() {
+          throw new Error('Blocked by privacy settings');
+        },
+      });
+    });
+    await blockedPage.goto(url, { waitUntil: 'networkidle' });
+    await blockedPage.getByRole('button', { name: 'Load example library' }).waitFor();
+    await blockedPage.getByText(/Browser storage is blocked|unavailable/i).first().waitFor();
+    assert(true, 'Blocked IndexedDB renders recoverable Welcome UI instead of infinite loading');
+
+    // Malformed UTF-8 import rejected cleanly
+    const [chooser] = await Promise.all([
+      blockedPage.waitForEvent('filechooser'),
+      blockedPage.getByRole('button', { name: 'Import JSON copy' }).click(),
+    ]);
+    await chooser.setFiles({
+      name: 'bad-utf8.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from([0x7b, 0xff, 0xfe, 0x7d]),
+    });
+    await blockedPage.getByText(/Invalid UTF-8/i).waitFor();
+    assert(true, 'Malformed UTF-8 JSON import is rejected cleanly');
+    await blockedCtx.close();
   } finally {
     await browser.close();
     server.close();

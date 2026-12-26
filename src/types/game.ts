@@ -56,6 +56,7 @@ export interface WorkingCopyRecord {
   id: 'active' | 'previous';
   version: number;
   data: GimerraDataFile;
+  rawText?: string;
   meta: DraftMeta;
   updatedAt: string;
 }
@@ -72,6 +73,7 @@ export interface AiSyncMetadata {
   datasetId: string;
   baseRevision: number;
   exportId: string;
+  sessionId: string;
   exportedAt: string;
 }
 

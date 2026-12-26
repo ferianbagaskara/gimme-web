@@ -1,4 +1,4 @@
-import type { GimerraDataFile, PlayPriority } from '../../types/game';
+import type { AiSyncMetadata, GimerraDataFile, PlayPriority } from '../../types/game';
 import { MAX_CATEGORIES_PER_GAME, MAX_TAG_LENGTH, type AiSyncDiffReport } from './diffEngine';
 
 const VALID_PRIORITIES = new Set<PlayPriority>([
@@ -13,7 +13,8 @@ export function applyApprovedFills(
   current: GimerraDataFile,
   report: AiSyncDiffReport,
   approvedNewExperiences: Set<string>,
-  approvedNewCategories: Set<string>
+  approvedNewCategories: Set<string>,
+  expectedSession?: AiSyncMetadata
 ): GimerraDataFile {
   if (report.datasetId !== current.datasetId) {
     throw new Error('Cannot apply AI Sync fills: dataset ID no longer matches the open library.');
@@ -22,6 +23,18 @@ export function applyApprovedFills(
     throw new Error(
       'Cannot apply AI Sync fills: the library was modified after analysis. Re-export and analyze again.'
     );
+  }
+  if (expectedSession) {
+    if (
+      report.datasetId !== expectedSession.datasetId ||
+      report.baseRevision !== expectedSession.baseRevision ||
+      report.exportId !== expectedSession.exportId ||
+      report.sessionId !== expectedSession.sessionId
+    ) {
+      throw new Error(
+        'Cannot apply AI Sync fills: export session identity no longer matches the active session.'
+      );
+    }
   }
 
   const allowedNewExperiences = new Set(

@@ -49,6 +49,7 @@ export function App() {
   const {
     isLoading,
     data,
+    isSwitchGateOpen,
     fileName,
     saveStatus,
     hasFileHandle,
@@ -209,8 +210,7 @@ export function App() {
       return;
     }
     void flushPendingSave().then(() => {
-      closeFile();
-      showToast(t.sessionRetainedToast);
+      void closeFile().then(() => showToast(t.sessionRetainedToast));
     });
   };
 
@@ -453,7 +453,7 @@ export function App() {
     );
   }
 
-  if (!data) {
+  if (!data || isSwitchGateOpen) {
     return (
       <div className="min-h-screen bg-canvas text-ink">
         <header className="mx-auto flex h-[76px] w-full max-w-[1200px] items-center justify-between px-4 md:px-6 lg:h-[82px]">
@@ -483,13 +483,13 @@ export function App() {
             onOpenFile={() => void openFile()}
             onCreateFile={() => void createFile()}
             onImportFile={() => void importFile()}
-            onLoadExample={loadExample}
+            onLoadExample={() => void loadExample()}
             onResumeRetained={resumeRetainedSession}
             onDownloadRetainedBackup={() => {
               downloadRetainedBackup();
               showToast(t.backupDownloadedToast);
             }}
-            onDiscardRetained={discardRetainedSession}
+            onDiscardRetained={() => void discardRetainedSession()}
           />
         </main>
         {renderToast()}
@@ -770,19 +770,19 @@ export function App() {
           void retrySave().then((ok) => {
             if (ok) {
               setSafeCloseOpen(false);
-              closeFile();
+              void closeFile();
               showToast(t.savedToDiskToast);
             }
           });
         }}
         onKeepCopyAndSwitch={() => {
           setSafeCloseOpen(false);
-          closeFile({ discardWorkingCopy: false });
+          void closeFile({ discardWorkingCopy: false });
           showToast(t.sessionRetainedToast);
         }}
         onDiscardAndClose={() => {
           setSafeCloseOpen(false);
-          closeFile({ discardWorkingCopy: true });
+          void closeFile({ discardWorkingCopy: true });
         }}
       />
     </div>

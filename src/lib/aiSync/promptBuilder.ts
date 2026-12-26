@@ -1,4 +1,4 @@
-import type { AiSyncMetadata, GimerraDataFile } from '../../types/game';
+import type { AiSyncMetadata, GameEntry, GimerraDataFile } from '../../types/game';
 
 export const AI_SYNC_CONTRACT_VERSION = 1 as const;
 
@@ -9,28 +9,67 @@ function generateExportId(): string {
   return `sync_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function generateSessionId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `sess_${crypto.randomUUID().slice(0, 12)}`;
+  }
+  return `sess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export function createAiSyncSession(data: GimerraDataFile): AiSyncMetadata {
   return {
     contractVersion: AI_SYNC_CONTRACT_VERSION,
     datasetId: data.datasetId,
     baseRevision: data.revision,
     exportId: generateExportId(),
+    sessionId: generateSessionId(),
     exportedAt: new Date().toISOString(),
   };
 }
 
-export interface AiSyncExportPayload extends GimerraDataFile {
+export type MinimizedAiSyncGame = Pick<
+  GameEntry,
+  | 'id'
+  | 'name'
+  | 'backlogStatus'
+  | 'myRating'
+  | 'playPriority'
+  | 'gameplayExperience'
+  | 'category'
+>;
+
+export interface AiSyncExportPayload {
   aiSync: AiSyncMetadata;
+  vocabularies: {
+    experiences: string[];
+    categories: string[];
+  };
+  games: MinimizedAiSyncGame[];
 }
 
+/**
+ * Builds a minimized AI Sync export payload omitting boughtPrice, gameStore,
+ * addedAt, updatedAt, settings, and vocabularies.stores.
+ */
 export function buildAiSyncExportPayload(
   data: GimerraDataFile,
   session: AiSyncMetadata
 ): AiSyncExportPayload {
   return {
-    ...data,
-    exportedAt: session.exportedAt,
     aiSync: session,
+    vocabularies: {
+      experiences: [...data.vocabularies.experiences],
+      categories: [...data.vocabularies.categories],
+    },
+    games: data.games.map((game) => ({
+      id: game.id,
+      name: game.name,
+      backlogStatus: game.backlogStatus,
+      myRating: game.myRating,
+      playPriority: game.playPriority,
+      gameplayExperience: game.gameplayExperience,
+      category: [...game.category],
+    })),
   };
 }
 
@@ -51,6 +90,7 @@ export function buildLlmSyncPrompt(
     `- datasetId: "${activeSession.datasetId}"`,
     `- baseRevision: ${activeSession.baseRevision}`,
     `- exportId: "${activeSession.exportId}"`,
+    `- sessionId: "${activeSession.sessionId}"`,
     '',
     'TASK:',
     '1. Study my rated games (myRating) to understand my personal gaming taste.',
@@ -60,12 +100,13 @@ export function buildLlmSyncPrompt(
     '   - category (only if []) -> 1 to 3 tags, prefer: ' + categories,
     '',
     'STRICT RULES:',
-    '- Preserve the top-level "aiSync" object verbatim (contractVersion, datasetId, baseRevision, exportId).',
-    '- NEVER modify, rename, reformat, or delete: id, name, backlogStatus, myRating, boughtPrice, gameStore, addedAt.',
+    '- This export is minimized (boughtPrice, gameStore, addedAt, updatedAt, settings, and vocabularies.stores are intentionally omitted). Do NOT invent or add them.',
+    '- Preserve the top-level "aiSync" object verbatim (contractVersion, datasetId, baseRevision, exportId, sessionId).',
+    '- NEVER modify, rename, reformat, or delete: id, name, backlogStatus, myRating.',
     '- NEVER overwrite non-empty playPriority, gameplayExperience, or category values.',
     '- NEVER invent new games or emit duplicate game IDs.',
     '- SKIP all entries with backlogStatus === "N/A — Software".',
-    '- Return valid JSON only with the exact same top-level structure (no duplicate keys).',
+    '- Return valid JSON only with the exact same top-level structure (no duplicate or dangerous keys).',
   ].join('\n');
 
   if (!includeJson) return prompt;

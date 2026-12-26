@@ -100,8 +100,10 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
     });
     const fullGame = createPopulatedGame();
     const current = createFixture([blankGame, partialGame, fullGame]);
+    const session = createAiSyncSession(current);
 
     const incoming = JSON.stringify({
+      aiSync: session,
       games: [
         {
           ...blankGame,
@@ -167,8 +169,10 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
     const gameA = createPlayableBlankGame({ id: 'gm_a', name: 'Game A', boughtPrice: 250000 });
     const gameB = createPopulatedGame({ id: 'gm_b', name: 'Game B' });
     const current = createFixture([gameA, gameB]);
+    const session = createAiSyncSession(current);
 
     const incoming = JSON.stringify({
+      aiSync: session,
       games: [
         {
           ...gameA,
@@ -266,8 +270,10 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
   it('skips N/A — Software entries even when AI fields are blank', () => {
     const software = createSoftwareGame();
     const current = createFixture([software]);
+    const session = createAiSyncSession(current);
 
     const incoming = JSON.stringify({
+      aiSync: session,
       games: [
         {
           ...software,
@@ -291,11 +297,13 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
   it('parses markdown-fenced ```json responses cleanly in computeAiSyncDiff', () => {
     const blankGame = createPlayableBlankGame();
     const current = createFixture([blankGame]);
+    const session = createAiSyncSession(current);
 
     const fencedIncoming = [
       '```json',
       JSON.stringify(
         {
+          aiSync: session,
           games: [
             {
               ...blankGame,
@@ -327,8 +335,10 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
   it('surfaces new vocabulary tags and only applies approved ones', () => {
     const blankGame = createPlayableBlankGame();
     const current = createFixture([blankGame]);
+    const session = createAiSyncSession(current);
 
     const incoming = JSON.stringify({
+      aiSync: session,
       games: [
         {
           ...blankGame,
@@ -370,8 +380,10 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
   it('ignores legacy S/A/B/C/D playPriority values during AI Sync', () => {
     const blankGame = createPlayableBlankGame();
     const current = createFixture([blankGame]);
+    const session = createAiSyncSession(current);
 
     const incoming = JSON.stringify({
+      aiSync: session,
       games: [
         {
           ...blankGame,
@@ -399,11 +411,25 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
 
     const okReport = computeAiSyncDiff(current, JSON.stringify(validPayload), session);
     expect(okReport.exportId).toBe(session.exportId);
+    expect(okReport.sessionId).toBe(session.sessionId);
     expect(okReport.fills).toHaveLength(1);
 
-    // Missing aiSync envelope when session is required
+    // Minimized export omits sensitive/unrelated fields
+    const exportedJson = validPayload as unknown as Record<string, unknown>;
+    expect(exportedJson.settings).toBeUndefined();
+    expect((exportedJson.vocabularies as Record<string, unknown>).stores).toBeUndefined();
+    const exportedGame = validPayload.games[0] as unknown as Record<string, unknown>;
+    expect(exportedGame.boughtPrice).toBeUndefined();
+    expect(exportedGame.gameStore).toBeUndefined();
+    expect(exportedGame.addedAt).toBeUndefined();
+    expect(exportedGame.updatedAt).toBeUndefined();
+
+    // Missing aiSync envelope is always rejected (even without explicit session arg)
     expect(() =>
       computeAiSyncDiff(current, JSON.stringify({ games: [blankGame] }), session)
+    ).toThrow(/Missing "aiSync"/i);
+    expect(() =>
+      computeAiSyncDiff(current, JSON.stringify({ games: [blankGame] }))
     ).toThrow(/Missing "aiSync"/i);
 
     // Wrong datasetId
@@ -440,27 +466,45 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
         }),
         session
       )
-    ).toThrow(/export session ID/i);
+    ).toThrow(/export ID/i);
+
+    // Mismatched sessionId
+    expect(() =>
+      computeAiSyncDiff(
+        current,
+        JSON.stringify({
+          ...validPayload,
+          aiSync: { ...session, sessionId: 'sess_other_session' },
+        }),
+        session
+      )
+    ).toThrow(/session ID/i);
   });
 
-  it('rejects duplicate JSON keys and duplicate game IDs in incoming AI Sync JSON', () => {
+  it('rejects duplicate JSON keys, dangerous keys, and duplicate game IDs in incoming AI Sync JSON', () => {
     const blankGame = createPlayableBlankGame();
     const current = createFixture([blankGame]);
+    const session = createAiSyncSession(current);
 
     const dupKeys =
-      '{"games":[{"id":"gm_blank","playPriority":"P1 — Must Play","playPriority":"P5 — Optional"}]}';
-    expect(() => computeAiSyncDiff(current, dupKeys)).toThrow(/Duplicate JSON key/i);
+      `{"aiSync":${JSON.stringify(session)},"games":[{"id":"gm_blank","playPriority":"P1 — Must Play","playPriority":"P5 — Optional"}]}`;
+    expect(() => computeAiSyncDiff(current, dupKeys, session)).toThrow(/Duplicate JSON key/i);
+
+    const dangerous =
+      `{"aiSync":${JSON.stringify(session)},"games":[{"id":"gm_blank","__proto__":{"x":1}}]}`;
+    expect(() => computeAiSyncDiff(current, dangerous, session)).toThrow(/Dangerous JSON key/i);
 
     const dupGameIds = JSON.stringify({
+      aiSync: session,
       games: [
         { ...blankGame, playPriority: 'P1 — Must Play' },
         { ...blankGame, playPriority: 'P2 — High' },
       ],
     });
-    expect(() => computeAiSyncDiff(current, dupGameIds)).toThrow(/Duplicate game id/i);
+    expect(() => computeAiSyncDiff(current, dupGameIds, session)).toThrow(/Duplicate game id/i);
   });
 
-  it('revalidates stale revisions and non-blank fields at applyApprovedFills time', () => {
+  it('revalidates stale revisions, session identity, and non-blank fields at applyApprovedFills time', () => {
     const blankGame = createPlayableBlankGame();
     const current = createFixture([blankGame], 1);
     const session = createAiSyncSession(current);
@@ -483,15 +527,23 @@ describe('computeAiSyncDiff & applyApprovedFills', () => {
 
     // Library revision moved forward before Apply -> throw stale error.
     expect(() =>
-      applyApprovedFills({ ...current, revision: 2 }, report, new Set(), new Set())
+      applyApprovedFills({ ...current, revision: 2 }, report, new Set(), new Set(), session)
     ).toThrow(/modified after analysis/i);
+
+    // Session identity changed before Apply -> throw mismatch error.
+    expect(() =>
+      applyApprovedFills(current, report, new Set(), new Set(), {
+        ...session,
+        sessionId: 'sess_different',
+      })
+    ).toThrow(/session identity/i);
 
     // Simulate field becoming non-empty without revision bump -> apply MUST protect manual value.
     const modifiedSameRev: GimerraDataFile = {
       ...current,
       games: [{ ...blankGame, playPriority: 'P4 — Low' }],
     };
-    const merged = applyApprovedFills(modifiedSameRev, report, new Set(), new Set());
+    const merged = applyApprovedFills(modifiedSameRev, report, new Set(), new Set(), session);
     expect(merged.games[0].playPriority).toBe('P4 — Low');
     expect(merged.games[0].gameplayExperience).toBe('Story-Driven');
     expect(merged.games[0].category).toEqual(['Horror']);

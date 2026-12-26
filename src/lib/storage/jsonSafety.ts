@@ -1,6 +1,13 @@
 export const MAX_JSON_BYTES = 10 * 1024 * 1024; // 10 MiB
 
+const DANGEROUS_KEYS: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
 const textEncoder = new TextEncoder();
+const strictUtf8Decoder = new TextDecoder('utf-8', { fatal: true });
 
 export function getUtf8ByteLength(text: string): number {
   return textEncoder.encode(text).byteLength;
@@ -11,6 +18,28 @@ export function assertJsonSizeWithinLimit(rawText: string, maxBytes: number = MA
   if (bytes > maxBytes) {
     const limitMb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10;
     throw new RangeError(`JSON file exceeds the ${limitMb} MiB safety limit.`);
+  }
+}
+
+/**
+ * Checks Blob/File byte size BEFORE reading any content, then decodes UTF-8 strictly.
+ */
+export async function readFileTextStrictUtf8(
+  blob: Blob,
+  maxBytes: number = MAX_JSON_BYTES
+): Promise<string> {
+  const limitMb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10;
+  if (typeof blob.size === 'number' && blob.size > maxBytes) {
+    throw new RangeError(`JSON file exceeds the ${limitMb} MiB safety limit.`);
+  }
+  const buffer = await blob.arrayBuffer();
+  if (buffer.byteLength > maxBytes) {
+    throw new RangeError(`JSON file exceeds the ${limitMb} MiB safety limit.`);
+  }
+  try {
+    return strictUtf8Decoder.decode(buffer);
+  } catch {
+    throw new SyntaxError('Invalid UTF-8 encoding in JSON file.');
   }
 }
 
@@ -128,6 +157,9 @@ function assertNoDuplicateKeys(rawText: string): void {
       while (pos < len) {
         skipWs();
         const key = parseString();
+        if (DANGEROUS_KEYS.has(key)) {
+          throw new SyntaxError(`Dangerous JSON key "${key}" is not allowed at ${path}.`);
+        }
         const nextPath = path === '$' ? `$.${key}` : `${path}.${key}`;
         if (seenKeys.has(key)) {
           throw new SyntaxError(`Duplicate JSON key "${key}" at ${path}.`);

@@ -22,6 +22,7 @@ import {
 import { needsAiFill } from '../../lib/defaults';
 import { getStrings } from '../../lib/i18n';
 import { downloadRawRecoveryFile } from '../../lib/storage/fileStorage';
+import { readFileTextStrictUtf8 } from '../../lib/storage/jsonSafety';
 import type { AiSyncMetadata, GimerraDataFile, Language } from '../../types/game';
 import { AccessibleDialog } from '../AccessibleDialog';
 import { PriorityBadge } from '../TierBadge';
@@ -221,17 +222,16 @@ export function AiSyncModal({
     event.target.value = '';
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = typeof reader.result === 'string' ? reader.result : '';
-      setPastedJson(text);
-      analyzeJson(text);
-    };
-    reader.onerror = () => {
-      setReport(null);
-      setError(t.invalidJsonError);
-    };
-    reader.readAsText(file);
+    void readFileTextStrictUtf8(file)
+      .then((text) => {
+        setPastedJson(text);
+        analyzeJson(text);
+      })
+      .catch((err) => {
+        setReport(null);
+        const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+        setError(`${t.invalidJsonError}${detail}`);
+      });
   };
 
   const toggleExperienceTag = (tag: string) => {
@@ -266,7 +266,7 @@ export function AiSyncModal({
   const handleApply = () => {
     if (!report || applicableFillCount === 0) return;
     try {
-      const nextData = applyApprovedFills(data, report, approvedExp, approvedCat);
+      const nextData = applyApprovedFills(data, report, approvedExp, approvedCat, activeSession);
       if (nextData === data) {
         setError(t.noFillsFound);
         return;

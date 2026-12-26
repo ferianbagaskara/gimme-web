@@ -8,6 +8,7 @@ import type { DiskSnapshot, ExternalConflictState, GimerraDataFile } from '../..
 import {
   clearWorkingCopy,
   computeContentHash,
+  createNewJsonFile,
   ExternalFileConflictError,
   IncompatibleDocumentError,
   loadWorkingCopy,
@@ -18,7 +19,11 @@ import {
   type FsaFileHandle,
   type FsaPermissionState,
 } from './fileStorage';
-import { MAX_JSON_BYTES, parseJsonStrictNoDuplicateKeys } from './jsonSafety';
+import {
+  MAX_JSON_BYTES,
+  parseJsonStrictNoDuplicateKeys,
+  readFileTextStrictUtf8,
+} from './jsonSafety';
 import {
   clearGimerraStorageOnly,
   readValidatedPreferences,
@@ -27,8 +32,10 @@ import {
 } from './safeStorage';
 import { DiskSaveCoordinator } from './saveCoordinator';
 import {
+  clearWorkingCopyAtomic,
   GIMERRA_STORE_NAME,
   loadAndMigrateWorkingCopy,
+  updateWorkingCopyMetaAtomic,
   writeWorkingCopyAtomic,
 } from './workingCopyDb';
 
@@ -125,7 +132,9 @@ function createFakeFileHandle(options: {
   let maxConcurrency = 0;
   let aborted = false;
   let closed = false;
+  let lastCreateWritableOptions: { keepExistingData?: boolean } | undefined;
   const writes: string[] = [];
+  const encoder = new TextEncoder();
 
   const handle: FsaFileHandle = {
     name: options.name ?? 'gimerra-data.json',
@@ -138,11 +147,15 @@ function createFakeFileHandle(options: {
         closed && options.corruptReadbackText !== undefined
           ? options.corruptReadbackText
           : content;
+      const bytes = encoder.encode(current);
       const mod = lastModified;
       return {
         name: handle.name,
-        size: current.length,
+        size: bytes.byteLength,
         lastModified: mod,
+        async arrayBuffer() {
+          return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+        },
         async text() {
           return current;
         },
@@ -155,7 +168,8 @@ function createFakeFileHandle(options: {
       permission = options.requestPermissionResult ?? permission;
       return permission;
     },
-    async createWritable() {
+    async createWritable(opts?: { keepExistingData?: boolean }) {
+      lastCreateWritableOptions = opts;
       let buffer = '';
       closed = false;
       return {
@@ -200,12 +214,17 @@ function createFakeFileHandle(options: {
     setPermission: (next: FsaPermissionState) => {
       permission = next;
     },
-    getStats: () => ({ writeCount, maxConcurrency, writes, getFileCalls }),
+    getStats: () => ({ writeCount, maxConcurrency, writes, getFileCalls, lastCreateWritableOptions }),
   };
 }
 
-function createFakeIdbFactory(options?: { failPutKey?: string }) {
+function createFakeIdbFactory(options?: {
+  failPutKey?: string;
+  failPutCallNumber?: { key: string; call: number };
+  hangOpen?: boolean;
+}) {
   const stores = new Map<string, Map<string, unknown>>();
+  const putCounts = new Map<string, number>();
 
   const clone = <T,>(value: T): T =>
     value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T);
@@ -222,6 +241,7 @@ function createFakeIdbFactory(options?: { failPutKey?: string }) {
       };
 
       queueMicrotask(() => {
+        if (options?.hangOpen) return;
         const db = {
           objectStoreNames: {
             contains: (storeName: string) => stores.has(storeName),
@@ -277,7 +297,13 @@ function createFakeIdbFactory(options?: { failPutKey?: string }) {
                   };
                   queueMicrotask(() => {
                     if (aborted) return;
-                    if (options?.failPutKey && value.id === options.failPutKey) {
+                    const count = (putCounts.get(value.id) ?? 0) + 1;
+                    putCounts.set(value.id, count);
+                    const failByCall =
+                      options?.failPutCallNumber &&
+                      options.failPutCallNumber.key === value.id &&
+                      options.failPutCallNumber.call === count;
+                    if ((options?.failPutKey && value.id === options.failPutKey) || failByCall) {
                       aborted = true;
                       stores.set(storeName, snapshot);
                       putReq.error = new Error(`Simulated put failure for ${value.id}`);
@@ -363,6 +389,74 @@ describe('strict JSON safety', () => {
   it('rejects oversized JSON payloads above 10 MiB limit', () => {
     const oversized = `"${'x'.repeat(MAX_JSON_BYTES + 10)}"`;
     expect(() => parseJsonStrictNoDuplicateKeys(oversized)).toThrow(/safety limit/i);
+  });
+
+  it('rejects dangerous keys (including unicode-escaped), oversized blobs before read, and malformed UTF-8', async () => {
+    expect(() => parseJsonStrictNoDuplicateKeys('{"__proto__":{"polluted":true}}')).toThrow(
+      /Dangerous JSON key/i
+    );
+    expect(() =>
+      parseJsonStrictNoDuplicateKeys('{"\\u005f\\u005fproto\\u005f\\u005f":{}}')
+    ).toThrow(/Dangerous JSON key/i);
+    expect(() => parseJsonStrictNoDuplicateKeys('{"nested":{"constructor":{}}}')).toThrow(
+      /Dangerous JSON key/i
+    );
+    expect(() => parseJsonStrictNoDuplicateKeys('{"prototype":{}}')).toThrow(
+      /Dangerous JSON key/i
+    );
+
+    const arrayBufferSpy = vi.fn(async () => new ArrayBuffer(0));
+    const hugeBlob = {
+      size: MAX_JSON_BYTES + 1,
+      arrayBuffer: arrayBufferSpy,
+    } as unknown as Blob;
+    await expect(readFileTextStrictUtf8(hugeBlob)).rejects.toThrow(/safety limit/i);
+    expect(arrayBufferSpy).not.toHaveBeenCalled();
+
+    const invalidUtf8 = new Uint8Array([0x7b, 0xff, 0xfe, 0x7d]);
+    const badBlob = new Blob([invalidUtf8], { type: 'application/json' });
+    await expect(readFileTextStrictUtf8(badBlob)).rejects.toThrow(/Invalid UTF-8/i);
+  });
+
+  it('rejects invalid canonical v1 fields without silently normalizing them', () => {
+    const sample = makeSampleData('Strict Game', 10000);
+    const badStatus = JSON.stringify({
+      ...sample,
+      games: [{ ...sample.games[0], backlogStatus: 'BogusStatus' }],
+    });
+    expect(() => parseAndMigrateGimerraDocument(badStatus)).toThrow(/Invalid backlogStatus/i);
+
+    const badRating = JSON.stringify({
+      ...sample,
+      games: [{ ...sample.games[0], myRating: 'Z — Unknown' }],
+    });
+    expect(() => parseAndMigrateGimerraDocument(badRating)).toThrow(/Invalid myRating/i);
+
+    const badPriority = JSON.stringify({
+      ...sample,
+      games: [{ ...sample.games[0], playPriority: 'P9 — Nope' }],
+    });
+    expect(() => parseAndMigrateGimerraDocument(badPriority)).toThrow(/Invalid playPriority/i);
+
+    const badPrice = JSON.stringify({
+      ...sample,
+      games: [{ ...sample.games[0], boughtPrice: -10 }],
+    });
+    expect(() => parseAndMigrateGimerraDocument(badPrice)).toThrow(/Invalid boughtPrice/i);
+
+    const badCurrency = JSON.stringify({
+      ...sample,
+      settings: { currency: 'BTC' },
+    });
+    expect(() => parseAndMigrateGimerraDocument(badCurrency)).toThrow(/Invalid settings\.currency/i);
+
+    const legacyPriority = JSON.stringify({
+      ...sample,
+      games: [{ ...sample.games[0], playPriority: 'S — Must Play' }],
+    });
+    const migrated = parseAndMigrateGimerraDocument(legacyPriority);
+    expect(migrated.migratedFrom).toBe('v1-legacy-fields');
+    expect(migrated.data.games[0].playPriority).toBe('P1 — Must Play');
   });
 
   it('rejects duplicate game IDs and missing IDs in v1 schema parsing', () => {
@@ -514,6 +608,98 @@ describe('IndexedDB working copy & verified legacy migration', () => {
     };
     expect(backup.rawText).toBe(legacyRaw);
     expect(backup.migratedAt).not.toBeNull();
+  });
+
+  it('supports atomic meta-only update and atomic CAS clear preserving previous rawText', async () => {
+    const fakeIdb = createFakeIdbFactory();
+    const data1 = { ...makeSampleData('Meta Game', 10000), revision: 1 };
+    const data2 = { ...makeSampleData('Newer Game', 20000), revision: 2 };
+    const meta = {
+      fileName: 'gimerra-data.json',
+      updatedAt: '2026-12-26T00:00:00.000Z',
+      hasDiskTarget: true,
+      hasUnsavedDiskChanges: true,
+      lastDiskModified: null,
+      lastDiskSize: null,
+      lastDiskContentHash: null,
+    };
+
+    const w1 = await writeWorkingCopyAtomic(data1, meta, 0, { idbFactory: fakeIdb.factory });
+    expect(w1.ok).toBe(true);
+    const w2 = await writeWorkingCopyAtomic(data2, meta, w1.version!, { idbFactory: fakeIdb.factory });
+    expect(w2.ok).toBe(true);
+
+    // Delayed meta update for older rev 1 MUST fail closed and NOT overwrite rev 2.
+    const staleMeta = await updateWorkingCopyMetaAtomic(
+      w1.version!,
+      data1.datasetId,
+      data1.revision,
+      { hasUnsavedDiskChanges: false },
+      { idbFactory: fakeIdb.factory }
+    );
+    expect(staleMeta.ok).toBe(false);
+    expect(staleMeta.conflict).toBe(true);
+
+    const activeAfterStale = fakeIdb.getRecord('active') as { data: GimerraDataFile; rawText: string };
+    expect(activeAfterStale.data.revision).toBe(2);
+    expect(activeAfterStale.rawText).toContain('Newer Game');
+
+    // Matching meta update updates only metadata and keeps rawText intact.
+    const okMeta = await updateWorkingCopyMetaAtomic(
+      w2.version!,
+      data2.datasetId,
+      data2.revision,
+      { hasUnsavedDiskChanges: false, lastDiskContentHash: 'deadbeef' },
+      { idbFactory: fakeIdb.factory }
+    );
+    expect(okMeta.ok).toBe(true);
+    const activeAfterMeta = fakeIdb.getRecord('active') as {
+      data: GimerraDataFile;
+      meta: { hasUnsavedDiskChanges: boolean; lastDiskContentHash: string };
+    };
+    expect(activeAfterMeta.meta.hasUnsavedDiskChanges).toBe(false);
+    expect(activeAfterMeta.meta.lastDiskContentHash).toBe('deadbeef');
+    expect(activeAfterMeta.data.revision).toBe(2);
+
+    // Stale CAS clear MUST abort and leave active untouched.
+    const staleClear = await clearWorkingCopyAtomic(w1.version!, { idbFactory: fakeIdb.factory });
+    expect(staleClear.ok).toBe(false);
+    expect(staleClear.conflict).toBe(true);
+    expect(fakeIdb.getRecord('active')).toBeDefined();
+
+    // Matching CAS clear deletes active and preserves previous rawText.
+    const okClear = await clearWorkingCopyAtomic(okMeta.version!, { idbFactory: fakeIdb.factory });
+    expect(okClear.ok).toBe(true);
+    expect(fakeIdb.getRecord('active')).toBeUndefined();
+    const prev = fakeIdb.getRecord('previous') as { rawText: string };
+    expect(prev.rawText).toContain('Newer Game');
+  });
+
+  it('recovers gracefully if IDB open times out or migration marker write fails', async () => {
+    const hangingIdb = createFakeIdbFactory({ hangOpen: true });
+    const blockedRes = await loadAndMigrateWorkingCopy({
+      idbFactory: hangingIdb.factory,
+      localStorage: createMemoryStorage(),
+      openTimeoutMs: 40,
+    });
+    expect(blockedRes.kind).toBe('storage-blocked');
+
+    // Fail the 2nd put to legacy-migration-backup (completion marker write).
+    const markerFailIdb = createFakeIdbFactory({
+      failPutCallNumber: { key: 'legacy-migration-backup', call: 2 },
+    });
+    const legacyRaw = JSON.stringify(makeSampleData('Marker Game', 5000));
+    const storage = createMemoryStorage({ [STORAGE_KEYS.DRAFT_DATA]: legacyRaw });
+    const res = await loadAndMigrateWorkingCopy({
+      idbFactory: markerFailIdb.factory,
+      localStorage: storage,
+    });
+    expect(res.kind).toBe('loaded');
+    if (res.kind === 'loaded') {
+      expect(res.data.games[0].name).toBe('Marker Game');
+      expect(res.storageError).toContain('migration marker failed');
+    }
+    expect(storage.getItem(STORAGE_KEYS.DRAFT_DATA)).toBe(legacyRaw);
   });
 
   it('stops migration immediately if legacy backup write fails', async () => {
@@ -783,6 +969,47 @@ describe('hardened direct-file saving', () => {
     expect(stats.writeCount).toBe(2);
     expect(fake.getContent()).toContain('"V5"');
     expect(savedNames).toEqual(['V5']);
+  });
+
+  it('refuses non-empty target at pre-write and pre-close and uses keepExistingData: false', async () => {
+    const existing = createFakeFileHandle({ initialText: '{"already":"here"}\n' });
+    await expect(
+      writeToFileHandle(existing.handle, makeSampleData('New', 1000), {
+        requireEmptyBaseline: true,
+      })
+    ).rejects.toThrow(/already contains data/i);
+    expect(existing.getContent()).toBe('{"already":"here"}\n');
+
+    let racingHandle: ReturnType<typeof createFakeFileHandle> | null = null;
+    racingHandle = createFakeFileHandle({
+      initialText: '',
+      onAfterWriteBeforeClose: () => {
+        racingHandle?.setExternalContent('{"raced":true}\n', 5000);
+      },
+    });
+    await expect(
+      writeToFileHandle(racingHandle.handle, makeSampleData('New', 1000), {
+        requireEmptyBaseline: true,
+      })
+    ).rejects.toThrow(/already contains data/i);
+    expect(racingHandle.wasAborted()).toBe(true);
+    expect(racingHandle.getContent()).toBe('{"raced":true}\n');
+    expect(racingHandle.getStats().lastCreateWritableOptions).toEqual({ keepExistingData: false });
+
+    const prevWin = (globalThis as { window?: unknown }).window;
+    const nonEmptyHandle = createFakeFileHandle({ initialText: '{"existing":1}' });
+    (globalThis as { window?: unknown }).window = {
+      showOpenFilePicker: async () => [nonEmptyHandle.handle],
+      showSaveFilePicker: async () => nonEmptyHandle.handle,
+    };
+    try {
+      await expect(createNewJsonFile(makeSampleData('New', 0))).rejects.toThrow(
+        /already contains data/i
+      );
+      expect(nonEmptyHandle.getContent()).toBe('{"existing":1}');
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWin;
+    }
   });
 
   it('detects external file conflict and refuses silent overwrite until forced', async () => {

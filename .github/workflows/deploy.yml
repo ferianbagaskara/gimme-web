@@ -32,10 +32,16 @@ jobs:
         run: npm ci
 
       - name: Verify project
-        run: npm run typecheck && npm run check:slop && npm run check:json && npm test
+        run: npm run typecheck && npm run lint && npm test && npm run check:json && npm run check:slop
 
       - name: Build production bundle
         run: npm run build
+
+      - name: Install Chromium for browser regressions
+        run: npx playwright-core install --with-deps chromium
+
+      - name: Run browser regression suite
+        run: npm run test:browser
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

@@ -62,8 +62,34 @@ Aligned Gimerra with the shared Erra design system, accessibility standards, har
   - `npm.cmd run test:browser`: **154/154 passed, 0 failed**.
 - **Audit Review:** `npm audit --omit=dev` shows **0 vulnerabilities**. Full `npm audit` improved from 9 advisories (2 low, 7 moderate) down to **2 low** dev-only advisories (`@eslint/plugin-kit <0.3.4` via `eslint@9.23.0`, `GHSA-xffm-g5w8-qvg7`). Zero new advisories introduced.
 
+## Data Integrity & Security Hardening (v1.2.1, 2026-12-26)
+Hardened storage CAS, ephemeral Close/Switch gating, delayed disk-save ordering, strict JSON/UTF-8 validation, exclusive staged FSA writes, minimized AI Sync, dependency audit, and GitHub Actions CI gate (zero UI/Erra design changes, strict CSP preserved):
+
+### Pre-Fix P0 Reproduction Proof
+- **Bug 1 (Two-tab stale-close):** Before fix, `active = { version: 2, revision: 1, games: 5 }` dropped back to `active = { version: 3, revision: 0, games: 4, closedForSwitch: true }` after stale Tab B ran Close / Switch (while `previous` held the 5-game record).
+- **Bug 2 (Single-tab false conflict on delayed Resume):** Before fix, closing and resuming a clean local draft produced alert `"Working copy changed in another tab"`, header status `"File conflict — example-gimerra-data.json"`, and bumped IDB `version` from `1` to `2`.
+
+### Phase 1 & 2 Changes
+- **`src/types/game.ts`, `src/lib/storage/workingCopyDb.ts`:** Added `rawText` archival in `previous`, `openTimeoutMs` (default 5000ms) + `db.onversionchange` safety in `openDatabase`, strict numeric `expectedVersion` in `writeWorkingCopyAtomic` (removed blind `null` overwrites), new `updateWorkingCopyMetaAtomic` & `clearWorkingCopyAtomic`, backup-before-migration for migrated active IDB records, and graceful warning handling if the migration completion marker write fails.
+- **`src/lib/storage/saveCoordinator.ts`, `src/hooks/useGimerraStore.ts`, `src/App.tsx`:** Made Close/Switch an ephemeral UI gate (`isSwitchGateOpen`) with zero IDB writes on keep-copy/Resume; CAS-protected `activateOpenedLibrary` (Open/Create/Import/Load example) and `closeFile({ discardWorkingCopy: true })` failing closed on conflict; durable-IDB-first `persistData`; strictly serialized disk writes across resets tagged with `sessionToken`; `onSaved` ignores superseded sessions/datasets/revisions and updates only matching metadata via `updateWorkingCopyMetaAtomic`; `canSafeReload()` and `beforeunload` block reload while IDB writes are pending or durable revision lags live state; startup `try/catch/finally` prevents infinite loading.
+- **`src/lib/storage/jsonSafety.ts`, `src/lib/storage/fileStorage.ts`:** Added pre-read `Blob.size` check and strict UTF-8 decoding (`readFileTextStrictUtf8`), rejected dangerous keys (`__proto__`, `constructor`, `prototype`, including unicode-escaped variants), enforced strict canonical v1 field validation (with explicit legacy migration backup), switched `createWritable` to `{ keepExistingData: false }`, and enforced empty-target checks at both `pre-write` and `pre-close` for `createNewJsonFile` (removed `forceOverwrite: true`).
+- **`src/lib/aiSync/{promptBuilder.ts,diffEngine.ts,applyMerge.ts}`, `src/components/modals/AiSyncModal.tsx`:** Minimized AI Sync exports (omits `boughtPrice`, `gameStore`, `addedAt`, `updatedAt`, `settings`, `vocabularies.stores`), added `sessionId` to `AiSyncMetadata`, required `aiSync` envelope unconditionally, added `updatedAt` to `readOnlyFields`, validated `sessionId` in both diff and apply phases, and replaced `FileReader` with `readFileTextStrictUtf8`.
+- **`package.json`, `package-lock.json`:** Updated `eslint` and `@eslint/js` from `^9.23.0` to `^9.39.5` (same v9 major, retains `typescript@5.9.3` and `typescript-eslint@8.77.0`), resolving both remaining dev-only low advisories (`@eslint/plugin-kit <0.3.4`).
+- **`.github/workflows/deploy.yml`, `scripts/browser-regression.mjs`:** Added cross-platform Chromium discovery and wired `typecheck`, `lint`, `test`, `check:json`, `check:slop`, `build`, Playwright Chromium install, and `npm run test:browser` into CI before deployment.
+
+### Verification Summary (v1.2.1)
+- Clean `npm.cmd ci` (after deleting `node_modules`): exit `0`, 218 packages added (225 audited), 0 vulnerabilities.
+- `npm.cmd run typecheck`: exit `0` (`tsconfig.app.json` + `tsconfig.node.json`).
+- `npm.cmd run lint`: exit `0` (0 errors, 0 warnings).
+- `npm.cmd test`: 3 test files, **53/53 passed**.
+- `npm.cmd run check:json`: valid (`example-gimerra-data.json`, 4 entries).
+- `npm.cmd run check:slop`: 33 files scanned, 0 violations.
+- `npm.cmd run build`: succeeded (`index-CIKOCjsi.css` 40.86 kB, `index-BZ_PtKTs.js` 447.69 kB).
+- `npm.cmd run test:browser`: **172/172 passed, 0 failed** (includes two-tab stale-close, fail-closed stale replace/discard, single-tab delayed Resume, switch Cancel & non-stale replace preserving `previous`, delayed older disk completion, non-empty Create refusal, blocked IDB recoverable UI, malformed UTF-8 import, minimized AI Sync + `sessionId` checks, and sibling storage isolation).
+- `npm.cmd audit --omit=dev`: **0 vulnerabilities**. Full `npm.cmd audit`: **0 vulnerabilities**.
+
 ## Remaining Limitations
 - `FileSystemFileHandle` cannot be serialized reliably across full page reloads; users resume from the verified IndexedDB working copy (`Local draft` / `Unsaved changes`) and re-link the disk file when desired.
-- 2 dev-only low transitive advisories remain in `eslint@9.23.0` (`@eslint/plugin-kit <0.3.4`); zero runtime/production dependencies are affected (`npm audit --omit=dev` = 0).
+- `eslint@9.39.5` is the final v9 release (npm logs an EOL notice for ESLint v9 in favor of v10, which is outside this targeted non-breaking fix).
 - No Service Worker / PWA offline caching is enabled.
 - Verification uses headless Chromium on Windows; physical mobile devices, native OS file pickers, Safari/Firefox rendering quirks, and screen-reader output were not manually tested.

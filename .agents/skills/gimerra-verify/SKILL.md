@@ -22,5 +22,8 @@ npm run test:browser
 - [ ] Active tabs use `aria-current="page"`, toggles use `aria-pressed`, Library rows use native `<th scope="row"><button>`, and dialogs trap/restore focus and dismiss on `Escape`.
 - [ ] Refresh restores validated document and last selected tab with clean base URL.
 - [ ] Legacy `gimme:*` and `gimerra:*` drafts migrate into `gimerra-working-copy` IndexedDB only after verified backup, leaving originals and sibling keys intact.
-- [ ] Direct-file save fails closed on baseline read error, checks exact raw bytes before/during write, and verifies disk bytes after `close()`.
-- [ ] AI Sync rejects wrong `datasetId`, stale `baseRevision`, duplicate keys/IDs, and blocked `boughtPrice` edits while applying approved blank-only fills.
+- [ ] Two-tab stale-close never rolls back newer active IDB data; stale replacement/discard fails closed; single-tab delayed Resume produces zero conflict alerts or version bumps.
+- [ ] Delayed older disk-save completions never overwrite newer IDB revisions or report `Saved to disk` prematurely.
+- [ ] Create New refuses non-empty targets through commit; malformed UTF-8 / oversized blobs / dangerous keys / invalid canonical v1 fields are rejected cleanly.
+- [ ] Direct-file save uses `keepExistingData: false`, fails closed on baseline read error, checks exact raw bytes before/during write, and verifies disk bytes after `close()`.
+- [ ] AI Sync exports minimized JSON (omits `boughtPrice`/`gameStore`/`addedAt`/`updatedAt`/`settings`/`vocabularies.stores`), requires `datasetId`/`baseRevision`/`exportId`/`sessionId`, rejects duplicate/dangerous keys and stale sessions, and revalidates blank-only fills at apply time.
